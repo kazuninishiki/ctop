@@ -204,6 +204,14 @@
                 </div>
             </div>
 
+            <!-- Temperature Card -->
+            <div class="card" id="tempCard">
+                <h2 class="card-title">🌡️ Temperatures</h2>
+                <div id="tempContent">
+                    <div class="loading">Loading...</div>
+                </div>
+            </div>
+
             <!-- GPU Stats Card -->
             <div class="card gpu-card gpu-gpu-card" id="gpuCard">
                 <h2 class="card-title">🎮 GPU Specs</h2>
@@ -473,6 +481,69 @@
             }
         }
 
+        // Fetch Temperature stats
+        async function fetchTempStats() {
+            try {
+                const response = await fetch('/api/temperatures');
+                const data = await response.json();
+
+                if (data.hardware_monitor_temps.length === 0 && !data.nvidia_nvml) {
+                    document.getElementById('tempContent').innerHTML = '<div class="loading">No temperature sensors found. Enable Remote Web Server in LibreHardwareMonitor or OpenHardwareMonitor.</div>';
+                    return;
+                }
+
+                let html = '';
+
+                // Show CPU temps (first 5 most relevant)
+                if (data.hardware_monitor_temps.length > 0) {
+                    const cpuTemps = data.hardware_monitor_temps.filter(t => 
+                        t.name.includes('CPU') || t.name.includes('Core') || t.name.includes('System') || t.name.includes('CCD')
+                    ).slice(0, 5);
+
+                    if (cpuTemps.length > 0) {
+                        html += '<div class="card-title" style="margin-bottom: 10px;">CPU Temperatures</div>';
+                        cpuTemps.forEach(temp => {
+                            html += `
+                                <div class="stat-row">
+                                    <span class="stat-label">${temp.name}</span>
+                                    <span class="stat-value" style="color: #FFB450;">${temp.value}</span>
+                                </div>
+                            `;
+                        });
+                    }
+                }
+
+                // Show GPU temps
+                if (data.nvidia_nvml && data.nvidia_nvml.gpu_temperature_celsius) {
+                    html += '<hr style="border: 0; border-top: 1px solid #394666; margin: 15px 0;">';
+                    html += '<div class="card-title" style="margin-bottom: 10px;">GPU Temperature (NVML)</div>';
+                    html += `
+                        <div class="stat-row">
+                            <span class="stat-label">GPU Core</span>
+                            <span class="stat-value" style="color: #FFB450;">${data.nvidia_nvml.gpu_temperature_celsius}°C</span>
+                        </div>
+                    `;
+                }
+
+                // Show all temps if CPU/GPU filtered out
+                if (html === '') {
+                    html += '<div class="card-title" style="margin-bottom: 10px;">All Temperatures</div>';
+                    data.hardware_monitor_temps.slice(0, 10).forEach(temp => {
+                        html += `
+                            <div class="stat-row">
+                                <span class="stat-label">${temp.name}</span>
+                                <span class="stat-value" style="color: #FFB450;">${temp.value}</span>
+                            </div>
+                        `;
+                    });
+                }
+
+                document.getElementById('tempContent').innerHTML = html;
+            } catch (error) {
+                document.getElementById('tempContent').innerHTML = `<div class="error">Error fetching temperature data</div>`;
+            }
+        }
+
         // Fetch Drive stats - NO auto refresh, only manual
         async function fetchDriveStats() {
             try {
@@ -555,6 +626,7 @@
         function init() {
             fetchPCStats();  // Sets up its own interval timer
             fetchGPUStats();  // Sets up its own interval timer
+            fetchTempStats();  // Initial load
             fetchDriveStats();  // Initial load only, no auto-refresh
             fetchNetworkDrives();
             fetchUptime();
@@ -566,6 +638,7 @@
         document.getElementById('refreshBtn').addEventListener('click', () => {
             fetchPCStats();
             fetchGPUStats();
+            fetchTempStats();  // Update temps on manual click
             fetchDriveStats();  // Now includes drives on manual click
             fetchNetworkDrives();
             fetchUptime();
