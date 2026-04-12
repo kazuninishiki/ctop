@@ -63,18 +63,20 @@ def get_ohm_temperatures():
             
             temps = []
             for node in all_nodes:
-                if '°C' in str(node.get('Value', '')):
+                value_str = str(node.get('Value', ''))
+                # Match both °C and □C (encoding issue with some sensors)
+                if '°C' in value_str or '□C' in value_str:
                     temps.append({
                         'name': node['Text'],
                         'value': node['Value']
                     })
             
             if temps:
-                return temps, "OpenHardwareMonitor"
+                return temps, "OpenHardwareMonitor/LibreHardwareMonitor"
     except Exception:
         pass
     
-    # Try LHM (port 8086)
+    # Try LHM (port 8086) as fallback
     try:
         r = requests.get(LHM_URL, timeout=2)
         if r.status_code == 200:
@@ -83,7 +85,8 @@ def get_ohm_temperatures():
             
             temps = []
             for node in all_nodes:
-                if '°C' in str(node.get('Value', '')):
+                value_str = str(node.get('Value', ''))
+                if '°C' in value_str or '□C' in value_str:
                     temps.append({
                         'name': node['Text'],
                         'value': node['Value']
