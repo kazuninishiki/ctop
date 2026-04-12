@@ -1,0 +1,289 @@
+"""
+PC Statistics Web App - Main Flask Application
+
+Serves real-time PC statistics including:
+- PC specs (CPU, memory, OS)
+- GPU specs (NVIDIA via NVML)
+- Drive specs (disk usage, partitions)
+- Network drives (mapped drives on Windows)
+
+Dependencies: flask, psutil, pynvml
+"""
+
+import json
+import platform
+import socket
+import datetime
+import winreg
+from functools import wraps
+
+import psutil
+from flask import Flask, jsonify, render_template
+
+# Try to import pynvml for NVIDIA GPU stats
+try:
+    import pynvml
+    NVML_AVAILABLE = True
+except ImportError:
+    NVML_AVAILABLE = False
+
+
+app = Flask(__name__)
+
+
+def json_response(data):
+    """Convert data to JSON response"""
+    return jsonify(data)
+
+
+@app.route('/')
+def index():
+    """Render the HTML dashboard"""
+    return render_template('dashboard.html')
+
+
+@app.route('/api/pc')
+def api_pc():
+    """
+    PC specs and details endpoint
+    
+    Returns:
+        dict: CPU, memory, OS, uptime information
+    """
+    try:
+        cpu_count = psutil.cpu_count(logical=True)
+        cpu_physical = psutil.cpu_count(logical=False)
+        
+        boot_time = datetime.datetime.fromtimestamp(psutil.boot_time())
+        uptime = datetime.datetime.now() - boot_time
+        
+        mem = psutil.virtual_memory()
+        disk_usage = psutil.disk_usage('/')
+        
+        return {
+            "cpu": {
+                "physical_cores": cpu_physical,
+                "logical_cores": cpu_count,
+                "frequency_mhz": psutil.cpu_freq()._asdict() if psutil.cpu_freq() else None
+            },
+            "memory": {
+                "total_gb": round(mem.total / (1024**3), 2),
+                "available_gb": round(mem.available / (1024**3), 2),
+                "used_gb": round(mem.used / (1024**3), 2),
+                "percent": mem.percent
+            },
+            "disk": {
+                "total_gb": round(disk_usage.total / (1024**3), 2),
+                "used_gb": round(disk_usage.used / (1024**3), 2),
+                "free_gb": round(disk_usage.free / (1024**3), 2),
+                "percent": disk_usage.percent
+            },
+            "os": {
+                "system": platform.system(),
+                "release": platform.release(),
+                "version": platform.version(),
+                "hostname": socket.gethostname()
+            },
+            "uptime_seconds": int(uptime.total_seconds()),
+            "boot_time": boot_time.isoformat()
+        }
+    except Exception as e:
+        return {"error": str(e), "message": "Failed to collect PC stats"}
+
+
+@app.route('/api/gpu')
+def api_gpu():
+    """
+    NVIDIA GPU specs and details endpoint
+    
+    Returns:
+        dict: GPU count, list of GPUs with specifications
+    """
+    if not NVML_AVAILABLE:
+        return {
+            "error": "pynvml not installed",
+            "message": "Install pynvml to get NVIDIA GPU stats"
+        }
+    
+    try:
+        pynvml.nvmlInit()
+        
+        device_count = pynvml.nvmlDeviceGetCount()
+        gpus = []
+        
+        for i in range(device_count):
+            handle = pynvml.nvmlDeviceGetHandleByIndex(i)
+
+            # Handle both old (bytes) and new (str) pynvml versions
+            gpu_name = pynvml.nvmlDeviceGetName(handle)
+            if isinstance(gpu_name, bytes):
+                gpu_name = gpu_name.decode('utf-8')
+
+            gpu_info = {
+                "index": i,
+                "name": gpu_name,
+                "memory": {},
+                "temperature": {},
+                "utilization": {},
+                "power": {}
+            }
+            
+            # Memory info
+            mem_info = pynvml.nvmlDeviceGetMemoryInfo(handle)
+            gpu_info["memory"] = {
+                "total_mb": mem_info.total // (1024**2),
+                "free_mb": mem_info.free // (1024**2),
+                "used_mb": mem_info.used // (1024**2)
+            }
+            
+            # Temperature
+            gpu_info["temperature"]["gpu"] = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
+
+            # Utilization rates
+            util = pynvml.nvmlDeviceGetUtilizationRates(handle)
+            gpu_info["utilization"] = {
+                "gpu": util.gpu,
+                "memory": util.memory
+            }
+            
+            # Power
+            try:
+                power = pynvml.nvmlDeviceGetPowerUsage(handle)
+                gpu_info["power"]["watts"] = round(power / 1000, 2)
+            except Exception:
+                pass
+            
+            gpus.append(gpu_info)
+        
+        pynvml.nvmlShutdown()
+        
+        return {
+            "count": device_count,
+            "gpus": gpus
+        }
+    except Exception as e:
+        if NVML_AVAILABLE and 'pynvml' in dir():
+            try:
+                pynvml.nvmlShutdown()
+            except Exception:
+                pass
+        return {"error": str(e), "message": "Failed to collect GPU stats"}
+
+
+@app.route('/api/drives')
+def api_drives():
+    """
+    Disk drive specs and details endpoint
+    
+    Returns:
+        dict: List of partitions with usage info, I/O statistics
+    """
+    try:
+        partitions = psutil.disk_partitions(all=True)
+        
+        drives = []
+        for partition in partitions:
+            try:
+                usage = psutil.disk_usage(partition.mountpoint)
+                drive_info = {
+                    "device": partition.device,
+                    "mountpoint": partition.mountpoint,
+                    "fstype": partition.fstype,
+                    "opts": partition.opts,
+                    "total_gb": round(usage.total / (1024**3), 2),
+                    "used_gb": round(usage.used / (1024**3), 2),
+                    "free_gb": round(usage.free / (1024**3), 2),
+                    "percent": usage.percent
+                }
+                
+                # Try to get I/O stats for this device
+                try:
+                    io_stats = psutil.disk_io_counters(perdisk=True).get(partition.device.replace('\\', '').replace(':', ''), {})
+                    drive_info["read_bytes"] = getattr(io_stats, 'read_bytes', 0)
+                    drive_info["write_bytes"] = getattr(io_stats, 'write_bytes', 0)
+                except Exception:
+                    pass
+                
+                drives.append(drive_info)
+            except Exception as e:
+                # Skip partitions we can't access
+                continue
+        
+        io_counters = psutil.disk_io_counters()
+        
+        return {
+            "partitions": drives,
+            "total_read_bytes": getattr(io_counters, 'read_bytes', 0),
+            "total_write_bytes": getattr(io_counters, 'write_bytes', 0)
+        }
+    except Exception as e:
+        return {"error": str(e), "message": "Failed to collect drive stats"}
+
+
+@app.route('/api/network-drives')
+def api_network_drives():
+    """
+    Connected network drives endpoint
+    
+    Returns:
+        dict: List of mapped network drives with UNC paths
+    """
+    try:
+        network_drives = []
+        
+        # Query HKEY_CURRENT_USER\Network for mapped drives
+        try:
+            key_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\MapNumber"
+            
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+                index = 0
+                while True:
+                    try:
+                        drive_letter, remote_path, _ = winreg.EnumValue(key, index)
+                        # Convert drive letter (e.g., "Z:") to drive letter only
+                        drive_num = int(drive_letter[-1]) + 1
+                        network_drives.append({
+                            "drive_letter": f"{chr(65 + drive_num - 1)}:",
+                            "unc_path": remote_path,
+                            "status": "connected"
+                        })
+                        index += 1
+                    except OSError:
+                        break
+            
+            # Also check HKEY_CURRENT_USER\Network for drive letters directly
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\MapNumber") as key:
+                    index = 0
+                    while True:
+                        try:
+                            value_name = winreg.EnumValue(key, index)
+                            if value_name[0].startswith("Drive"):
+                                drive_letter = value_name[0][-1] + ":"
+                                remote_path = str(value_name[1])
+                                network_drives.append({
+                                    "drive_letter": drive_letter,
+                                    "unc_path": remote_path,
+                                    "status": "connected"
+                                })
+                        except OSError:
+                            break
+            except FileNotFoundError:
+                pass
+            
+        except FileNotFoundError:
+            # No mapped drives found in registry
+            pass
+        
+        return {
+            "drives": network_drives,
+            "count": len(network_drives)
+        }
+    except Exception as e:
+        return {"error": str(e), "message": "Failed to collect network drive info"}
+
+
+if __name__ == '__main__':
+    print("Starting PC Statistics Web Server...")
+    print("Visit http://localhost:18082 for the dashboard")
+    app.run(debug=True, host='0.0.0.0', port=18082)
