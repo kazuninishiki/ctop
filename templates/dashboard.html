@@ -13,8 +13,8 @@
 
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #1a1a2e;
-            color: #e0e0e0;
+            background-color: #0D1421;
+            color: #E6E9E8;
             min-height: 100vh;
             padding: 20px;
         }
@@ -26,14 +26,14 @@
 
         h1 {
             text-align: center;
-            color: #00d4ff;
+            color: #FFB450;
             margin-bottom: 30px;
             font-size: 2.5rem;
         }
 
         .subtitle {
             text-align: center;
-            color: #888;
+            color: #8b949a;
             margin-bottom: 40px;
         }
 
@@ -45,7 +45,7 @@
         }
 
         .card {
-            background-color: #16213e;
+            background-color: #0F172B;
             border-radius: 12px;
             padding: 25px;
             box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
@@ -58,9 +58,9 @@
 
         .card-title {
             font-size: 1.25rem;
-            color: #00d4ff;
+            color: #FFB450;
             margin-bottom: 20px;
-            border-bottom: 1px solid #00d4ff;
+            border-bottom: 1px solid #394666;
             padding-bottom: 10px;
         }
 
@@ -72,18 +72,18 @@
         }
 
         .stat-label {
-            color: #888;
+            color: #8b949a;
         }
 
         .stat-value {
-            color: #e0e0e0;
+            color: #E6E9E8;
             font-weight: 600;
             text-align: right;
         }
 
         .progress-bar {
             height: 8px;
-            background-color: #2d4a6e;
+            background-color: #1A2335;
             border-radius: 4px;
             overflow: hidden;
             margin-top: 5px;
@@ -91,7 +91,7 @@
 
         .progress-fill {
             height: 100%;
-            background-color: #00d4ff;
+            background-color: #FFB450;
             transition: width 0.3s ease;
         }
 
@@ -104,13 +104,13 @@
         }
 
         .gpu-section {
-            border-top: 1px solid #2d4a6e;
+            border-top: 1px solid #394666;
             padding-top: 15px;
             margin-top: 10px;
         }
 
         .gpu-item {
-            background-color: #1a1a2e;
+            background-color: #0F172B;
             padding: 15px;
             border-radius: 8px;
             margin-bottom: 15px;
@@ -118,7 +118,7 @@
 
         .gpu-name {
             font-size: 1.1rem;
-            color: #00d4ff;
+            color: #FFB450;
             margin-bottom: 10px;
         }
 
@@ -126,8 +126,8 @@
             display: block;
             margin: 20px auto;
             padding: 12px 30px;
-            background-color: #00d4ff;
-            color: #1a1a2e;
+            background-color: #394666;
+            color: #E6E9E8;
             border: none;
             border-radius: 8px;
             font-size: 1rem;
@@ -136,11 +136,11 @@
         }
 
         .refresh-btn:hover {
-            background-color: #00b8cc;
+            background-color: #505f7d;
         }
 
         .loading {
-            color: #888;
+            color: #8b949a;
             text-align: center;
             padding: 20px;
         }
@@ -259,7 +259,7 @@
                         <span class="stat-label">Hostname</span>
                         <span class="stat-value">${data.os.hostname}</span>
                     </div>
-                    <hr style="border: 0; border-top: 1px solid #2d4a6e;">
+                    <hr style="border: 0; border-top: 1px solid #394666;">
                     <div class="card-title" style="margin-bottom: 15px;">Memory</div>
                     <div class="stat-row">
                         <span class="stat-label">Total</span>
@@ -267,7 +267,7 @@
                     </div>
                     <div class="stat-row">
                         <span class="stat-label">Used</span>
-                        <span class="stat-value" style="color: #ff6b6b;">${formatBytes(data.memory.used_gb * (1024**3))}</span>
+                        <span class="stat-value" style="color: #FFB450;">${formatBytes(data.memory.used_gb * (1024**3))}</span>
                     </div>
                     <div class="stat-row">
                         <span class="stat-label">Available</span>
@@ -279,7 +279,7 @@
                     <div class="stat-row" style="margin-top: 5px;">
                         <span class="stat-label">${data.memory.percent}% Used</span>
                     </div>
-                    <hr style="border: 0; border-top: 1px solid #2d4a6e;">
+                    <hr style="border: 0; border-top: 1px solid #394666;">
                     <div class="card-title" style="margin-bottom: 15px;">Disk (C:)</div>
                     <div class="stat-row">
                         <span class="stat-label">Total</span>
@@ -287,7 +287,7 @@
                     </div>
                     <div class="stat-row">
                         <span class="stat-label">Used</span>
-                        <span class="stat-value" style="color: #ff6b6b;">${data.disk.used_gb} GB</span>
+                        <span class="stat-value" style="color: #FFB450;">${data.disk.used_gb} GB</span>
                     </div>
                     <div class="stat-row">
                         <span class="stat-label">Free</span>
@@ -331,7 +331,7 @@
                             </div>
                             <div class="stat-row">
                                 <span class="stat-label">Memory Free</span>
-                                <span class="stat-value" style="color: #00d4ff;">${gpu.memory.free_mb} MB</span>
+                                <span class="stat-value" style="color: #FFB450;">${gpu.memory.free_mb} MB</span>
                             </div>
                             <div class="stat-row">
                                 <span class="stat-label">Memory Used</span>
@@ -342,7 +342,7 @@
                                 <span class="stat-label">Power Usage</span>
                                 <span class="stat-value">${gpu.power.watts} W</span>
                             </div>` : ''}
-                            <hr style="border: 0; border-top: 1px solid #2d4a6e;">
+                            <hr style="border: 0; border-top: 1px solid #394666;">
                             <div class="card-title" style="margin-bottom: 10px;">GPU Usage</div>
                             <div class="stat-row">
                                 <span class="stat-label">GPU Utilization</span>
@@ -352,7 +352,7 @@
                                 <span class="stat-label">Memory Utilization</span>
                                 <span class="stat-value">${gpu.utilization.memory}%</span>
                             </div>
-                            <hr style="border: 0; border-top: 1px solid #2d4a6e;">
+                            <hr style="border: 0; border-top: 1px solid #394666;">
                             <div class="card-title" style="margin-bottom: 10px;">Temperature</div>
                             <div class="stat-row">
                                 <span class="stat-label">GPU Temperature</span>
