@@ -455,7 +455,12 @@
                 setTimeout(() => {
                     data.gpus.forEach((gpu, index) => {
                         drawGauge(`gpu-gpu-${index}`, gpu.utilization.gpu, 'GPU');
-                        drawGauge(`gpu-mem-${index}`, gpu.utilization.memory, 'Mem');
+                        
+                        // Calculate actual memory usage percentage (used / total * 100)
+                        const memUsagePercent = gpu.memory.total_mb > 0 
+                            ? Math.round((gpu.memory.used_mb / gpu.memory.total_mb) * 100) 
+                            : 0;
+                        drawGauge(`gpu-mem-${index}`, memUsagePercent, 'Mem');
 
                         // Clear any existing timer for this GPU before creating new one
                         const key = `gpu-${index}`;
