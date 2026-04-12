@@ -487,18 +487,17 @@
                 const response = await fetch('/api/temperatures');
                 const data = await response.json();
 
-                if (data.hardware_monitor_temps.length === 0 && !data.nvidia_nvml) {
-                    document.getElementById('tempContent').innerHTML = '<div class="loading">No temperature sensors found. Enable Remote Web Server in LibreHardwareMonitor or OpenHardwareMonitor.</div>';
-                    return;
-                }
-
                 let html = '';
 
-                // Show CPU temps (first 5 most relevant)
+                // Show CPU temps (most relevant ones)
                 if (data.hardware_monitor_temps.length > 0) {
                     const cpuTemps = data.hardware_monitor_temps.filter(t => 
-                        t.name.includes('CPU') || t.name.includes('Core') || t.name.includes('System') || t.name.includes('CCD')
-                    ).slice(0, 5);
+                        t.name.includes('CPU Core') || 
+                        t.name.includes('Core (Tctl/Tdie)') || 
+                        t.name.includes('CCD1') || 
+                        t.name.includes('System') ||
+                        t.name === 'VRM MOS'
+                    );
 
                     if (cpuTemps.length > 0) {
                         html += '<div class="card-title" style="margin-bottom: 10px;">CPU Temperatures</div>';
@@ -513,29 +512,31 @@
                     }
                 }
 
-                // Show GPU temps
+                // Show GPU temps (consolidate from both sources)
+                let gpuTempValue = null;
                 if (data.nvidia_nvml && data.nvidia_nvml.gpu_temperature_celsius) {
+                    gpuTempValue = `${data.nvidia_nvml.gpu_temperature_celsius}°C`;
+                } else if (data.hardware_monitor_temps.length > 0) {
+                    const gpuCore = data.hardware_monitor_temps.find(t => t.name === 'GPU Core');
+                    if (gpuCore) {
+                        gpuTempValue = gpuCore.value;
+                    }
+                }
+
+                if (gpuTempValue) {
                     html += '<hr style="border: 0; border-top: 1px solid #394666; margin: 15px 0;">';
-                    html += '<div class="card-title" style="margin-bottom: 10px;">GPU Temperature (NVML)</div>';
+                    html += '<div class="card-title" style="margin-bottom: 10px;">GPU Temperature</div>';
                     html += `
                         <div class="stat-row">
                             <span class="stat-label">GPU Core</span>
-                            <span class="stat-value" style="color: #FFB450;">${data.nvidia_nvml.gpu_temperature_celsius}°C</span>
+                            <span class="stat-value" style="color: #FFB450;">${gpuTempValue}</span>
                         </div>
                     `;
                 }
 
-                // Show all temps if CPU/GPU filtered out
+                // If no temps found, show message
                 if (html === '') {
-                    html += '<div class="card-title" style="margin-bottom: 10px;">All Temperatures</div>';
-                    data.hardware_monitor_temps.slice(0, 10).forEach(temp => {
-                        html += `
-                            <div class="stat-row">
-                                <span class="stat-label">${temp.name}</span>
-                                <span class="stat-value" style="color: #FFB450;">${temp.value}</span>
-                            </div>
-                        `;
-                    });
+                    html = '<div class="loading">No temperature data available. Ensure LibreHardwareMonitor or OpenHardwareMonitor is running with Remote Web Server enabled.</div>';
                 }
 
                 document.getElementById('tempContent').innerHTML = html;
