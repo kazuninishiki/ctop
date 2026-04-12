@@ -241,6 +241,9 @@
     </div>
 
     <script>
+        // Global timers for GPU updates - prevents multiple intervals from stacking
+        const gpuTimers = new Map();
+
         // Format bytes to human readable
         function formatBytes(bytes, decimals = 2) {
             if (bytes === 0) return '0 Bytes';
@@ -275,7 +278,7 @@
             const height = canvas.height;
             const radius = Math.min(width, height) / 2 - 10;
             const centerX = width / 2;
-            const centerY = height / 2 + 15;
+            const centerY = height / 2 + 5;
 
             // Clear canvas
             ctx.clearRect(0, 0, width, height);
@@ -290,7 +293,7 @@
             // Progress arc
             const startAngle = -Math.PI / 2;
             const endAngle = startAngle + (percentage / 100) * Math.PI * 2;
-            
+
             ctx.beginPath();
             ctx.arc(centerX, centerY, radius, startAngle, endAngle);
             ctx.strokeStyle = '#FFB450';
@@ -305,10 +308,10 @@
             ctx.textBaseline = 'middle';
             ctx.fillText(`${percentage}%`, centerX, centerY);
 
-            // Label below
+            // Label below (adjusted for canvas height)
             ctx.fillStyle = '#8b949a';
             ctx.font = '12px Arial';
-            ctx.fillText(label, centerX, centerY + 35);
+            ctx.fillText(label, centerX, centerY + 30);
         }
 
         // Fetch PC stats with gauges
@@ -453,11 +456,19 @@
                     data.gpus.forEach((gpu, index) => {
                         drawGauge(`gpu-gpu-${index}`, gpu.utilization.gpu, 'GPU');
                         drawGauge(`gpu-mem-${index}`, gpu.utilization.memory, 'Mem');
-                        
-                        // Update gauge periodically for live cycles
-                        setInterval(() => {
+
+                        // Clear any existing timer for this GPU before creating new one
+                        const key = `gpu-${index}`;
+                        if (gpuTimers.has(key)) {
+                            clearInterval(gpuTimers.get(key));
+                        }
+
+                        // Update gauge periodically for live cycles - 2 seconds
+                        const timerId = setInterval(() => {
                             fetchGPUStats(); // Re-fetch to get updated utilization values
                         }, 2000);
+                        
+                        gpuTimers.set(key, timerId);
                     });
                 }, 100);
             } catch (error) {
@@ -546,16 +557,16 @@
         // Initialize all data
         function init() {
             fetchPCStats();
-            fetchGPUStats();
+            fetchGPUStats();  // Only called once - it sets up its own interval
             fetchDriveStats();  // Initial load only, no auto-refresh
             fetchNetworkDrives();
             fetchUptime();
 
             setInterval(() => {
                 fetchPCStats();
-                fetchGPUStats();
                 // Note: Drives NOT refreshed here - only manual refresh updates them
-            }, 5000); // Refresh CPU/Memory/GPU every 5 seconds
+                // GPU is handled by its own interval timer inside fetchGPUStats
+            }, 5000); // Refresh CPU/Memory every 5 seconds (GPU handled separately)
         }
 
         // Manual refresh button - updates ALL data including drives
