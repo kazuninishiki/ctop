@@ -60,11 +60,15 @@ def api_pc():
         mem = psutil.virtual_memory()
         disk_usage = psutil.disk_usage('/')
         
+        # Get CPU usage percentage
+        cpu_percent = psutil.cpu_percent(interval=0.1)
+
         return {
             "cpu": {
                 "physical_cores": cpu_physical,
                 "logical_cores": cpu_count,
-                "frequency_mhz": psutil.cpu_freq()._asdict() if psutil.cpu_freq() else None
+                "frequency_mhz": psutil.cpu_freq()._asdict() if psutil.cpu_freq() else None,
+                "percent": cpu_percent
             },
             "memory": {
                 "total_gb": round(mem.total / (1024**3), 2),

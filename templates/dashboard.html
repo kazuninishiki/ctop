@@ -241,8 +241,9 @@
     </div>
 
     <script>
-        // Global timers for GPU updates - prevents multiple intervals from stacking
+        // Global timers for updates - prevents multiple intervals from stacking
         const gpuTimers = new Map();
+        const pcTimers = new Map();
 
         // Format bytes to human readable
         function formatBytes(bytes, decimals = 2) {
@@ -338,15 +339,41 @@
                         <span class="stat-label">Memory Available</span>
                         <span class="stat-value">${formatBytes(data.memory.available_gb * (1024**3))}</span>
                     </div>
-                    <div class="progress-bar">
-                        <div class="progress-fill" style="width: ${data.memory.percent}%"></div>
-                    </div>
-                    <div class="stat-row" style="margin-top: 5px;">
-                        <span class="stat-label">${data.memory.percent}% Used</span>
+                    <hr style="border: 0; border-top: 1px solid #394666;">
+                    <div class="card-title" style="margin-bottom: 15px;">Live Usage</div>
+                    <div class="gauge-container">
+                        <div class="gauge-wrapper">
+                            <canvas id="cpu-gauge" width="120" height="80"></canvas>
+                            <span class="gauge-label">CPU</span>
+                            <span class="gauge-value" id="cpu-val">${data.cpu.percent}%</span>
+                        </div>
+                        <div class="gauge-wrapper">
+                            <canvas id="mem-gauge" width="120" height="80"></canvas>
+                            <span class="gauge-label">Memory</span>
+                            <span class="gauge-value" id="mem-val">${data.memory.percent}%</span>
+                        </div>
                     </div>
                 `;
 
                 document.getElementById('pcContent').innerHTML = html;
+
+                // Draw gauges after content is inserted
+                setTimeout(() => {
+                    drawGauge('cpu-gauge', data.cpu.percent, 'CPU');
+                    drawGauge('mem-gauge', data.memory.percent, 'Mem');
+                    
+                    // Clear any existing timer before creating new one
+                    if (pcTimers.has('pc')) {
+                        clearInterval(pcTimers.get('pc'));
+                    }
+                    
+                    // Update gauges every 2 seconds
+                    const timerId = setInterval(() => {
+                        fetchPCStats();
+                    }, 2000);
+                    
+                    pcTimers.set('pc', timerId);
+                }, 100);
             } catch (error) {
                 document.getElementById('pcContent').innerHTML = `<div class="error">Error fetching PC stats</div>`;
             }
@@ -526,17 +553,13 @@
 
         // Initialize all data
         function init() {
-            fetchPCStats();
-            fetchGPUStats();  // Only called once - it sets up its own interval
+            fetchPCStats();  // Sets up its own interval timer
+            fetchGPUStats();  // Sets up its own interval timer
             fetchDriveStats();  // Initial load only, no auto-refresh
             fetchNetworkDrives();
             fetchUptime();
 
-            setInterval(() => {
-                fetchPCStats();
-                // Note: Drives NOT refreshed here - only manual refresh updates them
-                // GPU is handled by its own interval timer inside fetchGPUStats
-            }, 5000); // Refresh CPU/Memory every 5 seconds (GPU handled separately)
+            // No need for manual refresh loop - PC and GPU have their own timers
         }
 
         // Manual refresh button - updates ALL data including drives
