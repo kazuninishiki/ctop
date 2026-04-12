@@ -546,64 +546,53 @@
                 const data = await response.json();
 
                 let html = '';
+                let networkDrivesHtml = '';
 
                 if (data.partitions && data.partitions.length > 0) {
                     data.partitions.forEach(partition => {
-                        // Filter out network drives (remote, SMB, etc.)
-                        if (!partition.opts.includes('remote')) {
-                            html += `
-                                <div class="stat-row">
-                                    <span class="stat-label">${partition.device}</span>
-                                    <span class="stat-value">${partition.mountpoint}</span>
-                                </div>
-                                <div class="progress-bar" style="margin-top: 5px;">
-                                    <div class="progress-fill" style="width: ${partition.percent}%"></div>
-                                </div>
-                                <div class="stat-row">
-                                    <span class="stat-label">${partition.percent}% Used</span>
-                                </div>
-                                <div class="stat-row">
-                                    <span class="stat-label">Free</span>
-                                    <span class="stat-value">${partition.free_gb} GB</span>
-                                </div>
-                            `;
+                        // Check if this is a remote/network drive
+                        const isRemote = partition.opts.includes('remote');
+                        
+                        const row = `
+                            <div class="stat-row">
+                                <span class="stat-label">${partition.device}</span>
+                                <span class="stat-value">${partition.mountpoint}</span>
+                            </div>
+                            <div class="progress-bar" style="margin-top: 5px;">
+                                <div class="progress-fill" style="width: ${partition.percent}%"></div>
+                            </div>
+                            <div class="stat-row">
+                                <span class="stat-label">${partition.percent}% Used</span>
+                            </div>
+                            <div class="stat-row">
+                                <span class="stat-label">Free</span>
+                                <span class="stat-value">${partition.free_gb} GB</span>
+                            </div>
+                        `;
+
+                        if (isRemote) {
+                            networkDrivesHtml += row;
+                        } else {
+                            html += row;
                         }
                     });
                 } else {
                     html = '<div class="loading">No local drives found</div>';
+                    networkDrivesHtml = '<div class="loading">No remote drives found</div>';
                 }
 
-                document.getElementById('localDrivesContent').innerHTML = html;
+                // Show local drives
+                document.getElementById('localDrivesContent').innerHTML = html || '<div class="loading">No local drives found</div>';
+                
+                // Show network drives (or placeholder if none)
+                const networkContent = networkDrivesHtml || '<div class="loading">No network drives found</div>';
+                document.getElementById('networkDrivesContent').innerHTML = networkContent;
+                
+                // Don't hide the card - always show it, even if empty
+                document.getElementById('networkDriveCard').style.display = 'block';
             } catch (error) {
                 document.getElementById('localDrivesContent').innerHTML = `<div class="error">Error fetching drive stats</div>`;
-            }
-        }
-
-        // Fetch Network Drive stats - NO auto refresh, only manual
-        async function fetchNetworkDrives() {
-            try {
-                const response = await fetch('/api/network-drives');
-                const data = await response.json();
-
-                if (!data.drives || data.drives.length === 0) {
-                    document.getElementById('networkDriveCard').style.display = 'none';
-                    return;
-                }
-
-                let html = '<div class="stat-row"><span class="stat-label">Drive Letter</span><span class="stat-value">UNC Path</span></div>';
-
-                data.drives.forEach(drive => {
-                    html += `
-                        <div class="stat-row">
-                            <span class="stat-label" style="color: #FFB450;">${drive.drive_letter}</span>
-                            <span class="stat-value">${drive.unc_path}</span>
-                        </div>
-                    `;
-                });
-
-                document.getElementById('networkDrivesContent').innerHTML = html;
-            } catch (error) {
-                console.log('No network drives found');
+                document.getElementById('networkDrivesContent').innerHTML = `<div class="error">Error fetching network drive stats</div>`;
             }
         }
 
@@ -625,8 +614,7 @@
             fetchPCStats();  // Sets up its own interval timer
             fetchGPUStats();  // Sets up its own interval timer
             fetchTempStats();  // Initial load
-            fetchLocalDriveStats();  // Initial load only, no auto-refresh
-            fetchNetworkDrives();
+            fetchLocalDriveStats();  // Initial load only, no auto-refresh (handles both local and network)
             fetchUptime();
 
             // No need for manual refresh loop - PC and GPU have their own timers
@@ -637,8 +625,7 @@
             fetchPCStats();
             fetchGPUStats();
             fetchTempStats();  // Update temps on manual click
-            fetchLocalDriveStats();  // Update local drives on manual click
-            fetchNetworkDrives();  // Update network drives on manual click
+            fetchLocalDriveStats();  // Update both local and network drives on manual click
             fetchUptime();
         });
 
