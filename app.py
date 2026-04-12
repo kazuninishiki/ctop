@@ -11,6 +11,7 @@ Serves real-time PC statistics including:
 Dependencies: flask, psutil, pynvml, requests
 """
 
+import configparser
 import json
 import platform
 import socket
@@ -32,6 +33,12 @@ except ImportError:
 # OpenHardwareMonitor/LibreHardwareMonitor URLs
 OHM_URL = "http://localhost:8085/data.json"
 LHM_URL = "http://localhost:8086/data.json"
+
+# Load configuration
+config = configparser.ConfigParser()
+config.read('config.ini')
+HIDDEN_DRIVES = config.get('drives', 'hide_drives', fallback='').split(',')
+HIDDEN_DRIVES = [d.strip().upper() for d in HIDDEN_DRIVES if d.strip()]
 
 
 app = Flask(__name__)
@@ -281,15 +288,20 @@ def api_temperatures():
 def api_drives():
     """
     Disk drive specs and details endpoint
-    
+
     Returns:
         dict: List of partitions with usage info, I/O statistics
     """
     try:
         partitions = psutil.disk_partitions(all=True)
-        
+
         drives = []
         for partition in partitions:
+            # Skip hidden drives configured in config.ini
+            device_letter = partition.device.replace('\\', '').replace(':', '').upper()
+            if device_letter in HIDDEN_DRIVES:
+                continue
+                
             try:
                 usage = psutil.disk_usage(partition.mountpoint)
                 drive_info = {
@@ -302,7 +314,7 @@ def api_drives():
                     "free_gb": round(usage.free / (1024**3), 2),
                     "percent": usage.percent
                 }
-                
+
                 # Try to get I/O stats for this device
                 try:
                     io_stats = psutil.disk_io_counters(perdisk=True).get(partition.device.replace('\\', '').replace(':', ''), {})
@@ -310,14 +322,14 @@ def api_drives():
                     drive_info["write_bytes"] = getattr(io_stats, 'write_bytes', 0)
                 except Exception:
                     pass
-                
+
                 drives.append(drive_info)
             except Exception as e:
                 # Skip partitions we can't access
                 continue
-        
+
         io_counters = psutil.disk_io_counters()
-        
+
         return {
             "partitions": drives,
             "total_read_bytes": getattr(io_counters, 'read_bytes', 0),
