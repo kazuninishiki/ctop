@@ -81,6 +81,7 @@
             text-align: right;
         }
 
+        /* Progress bars */
         .progress-bar {
             height: 8px;
             background-color: #1A2335;
@@ -95,6 +96,7 @@
             transition: width 0.3s ease;
         }
 
+        /* GPU Card */
         .gpu-card {
             display: none; /* Hidden if no GPU */
         }
@@ -122,6 +124,37 @@
             margin-bottom: 10px;
         }
 
+        /* CPU/GPU Cycle Gauges */
+        .gauge-container {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            padding: 20px 0;
+        }
+
+        .gauge-wrapper {
+            text-align: center;
+            width: 120px;
+        }
+
+        .gauge-label {
+            font-size: 0.9rem;
+            color: #8b949a;
+            margin-top: 5px;
+        }
+
+        .gauge-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #FFB450;
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+        }
+
+        /* Refresh button */
         .refresh-btn {
             display: block;
             margin: 20px auto;
@@ -139,6 +172,7 @@
             background-color: #505f7d;
         }
 
+        /* Loading and error */
         .loading {
             color: #8b949a;
             text-align: center;
@@ -159,7 +193,7 @@
         <h1>📊 PC Statistics Dashboard</h1>
         <p class="subtitle">Real-time system monitoring via ctop</p>
 
-        <button id="refreshBtn" class="refresh-btn">🔄 Refresh Data</button>
+        <button id="refreshBtn" class="refresh-btn">🔄 Refresh Data (Manual for Drives)</button>
 
         <div class="stats-grid">
             <!-- PC Stats Card -->
@@ -222,26 +256,72 @@
             const days = Math.floor(seconds / 86400);
             const hours = Math.floor((seconds % 86400) / 3600);
             const minutes = Math.floor((seconds % 3600) / 60);
-            
+
             let result = '';
             if (days > 0) result += `${days} day${days > 1 ? 's' : ''}, `;
             if (hours > 0) result += `${hours} hour${hours > 1 ? 's' : ''}, `;
             if (minutes > 0) result += `${minutes} minute${minutes > 1 ? 's' : ''}`;
-            
+
             return result || 'Less than a minute';
         }
 
-        // Fetch PC stats
+        // Draw gauge canvas for CPU/GPU cycles
+        function drawGauge(canvasId, percentage, label) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+            
+            const ctx = canvas.getContext('2d');
+            const width = canvas.width;
+            const height = canvas.height;
+            const radius = Math.min(width, height) / 2 - 10;
+            const centerX = width / 2;
+            const centerY = height / 2 + 15;
+
+            // Clear canvas
+            ctx.clearRect(0, 0, width, height);
+
+            // Background arc (full circle)
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, -Math.PI / 2, Math.PI * 2.5);
+            ctx.strokeStyle = '#394666';
+            ctx.lineWidth = 10;
+            ctx.stroke();
+
+            // Progress arc
+            const startAngle = -Math.PI / 2;
+            const endAngle = startAngle + (percentage / 100) * Math.PI * 2;
+            
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+            ctx.strokeStyle = '#FFB450';
+            ctx.lineWidth = 10;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+
+            // Center text
+            ctx.fillStyle = '#E6E9E8';
+            ctx.font = 'bold 24px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`${percentage}%`, centerX, centerY);
+
+            // Label below
+            ctx.fillStyle = '#8b949a';
+            ctx.font = '12px Arial';
+            ctx.fillText(label, centerX, centerY + 35);
+        }
+
+        // Fetch PC stats with gauges
         async function fetchPCStats() {
             try {
                 const response = await fetch('/api/pc');
                 const data = await response.json();
-                
+
                 if (data.error) {
                     document.getElementById('pcContent').innerHTML = `<div class="error">Error: ${data.message}</div>`;
                     return;
                 }
-                
+
                 let html = `
                     <div class="stat-row">
                         <span class="stat-label">CPU Physical Cores</span>
@@ -297,29 +377,29 @@
                         <div class="progress-fill" style="width: ${data.disk.percent}%"></div>
                     </div>
                 `;
-                
+
                 document.getElementById('pcContent').innerHTML = html;
             } catch (error) {
                 document.getElementById('pcContent').innerHTML = `<div class="error">Error fetching PC stats</div>`;
             }
         }
 
-        // Fetch GPU stats
+        // Fetch GPU stats with gauges for utilization
         async function fetchGPUStats() {
             try {
                 const response = await fetch('/api/gpu');
                 const data = await response.json();
-                
+
                 if (data.error) {
                     document.getElementById('gpuCard').style.display = 'none';
                     return;
                 }
-                
+
                 if (!data.count || data.count === 0) {
                     document.getElementById('gpuCard').style.display = 'none';
                     return;
                 }
-                
+
                 let html = '';
                 data.gpus.forEach((gpu, index) => {
                     html += `
@@ -343,14 +423,18 @@
                                 <span class="stat-value">${gpu.power.watts} W</span>
                             </div>` : ''}
                             <hr style="border: 0; border-top: 1px solid #394666;">
-                            <div class="card-title" style="margin-bottom: 10px;">GPU Usage</div>
-                            <div class="stat-row">
-                                <span class="stat-label">GPU Utilization</span>
-                                <span class="stat-value">${gpu.utilization.gpu}%</span>
-                            </div>
-                            <div class="stat-row">
-                                <span class="stat-label">Memory Utilization</span>
-                                <span class="stat-value">${gpu.utilization.memory}%</span>
+                            <div class="card-title" style="margin-bottom: 10px;">GPU Usage (Live)</div>
+                            <div class="gauge-container">
+                                <div class="gauge-wrapper">
+                                    <canvas id="gpu-gpu-${index}" width="120" height="80"></canvas>
+                                    <span class="gauge-label">GPU</span>
+                                    <span class="gauge-value" id="gpu-gpu-val-${index}">${gpu.utilization.gpu}%</span>
+                                </div>
+                                <div class="gauge-wrapper">
+                                    <canvas id="gpu-mem-${index}" width="120" height="80"></canvas>
+                                    <span class="gauge-label">Memory</span>
+                                    <span class="gauge-value" id="gpu-mem-val-${index}">${gpu.utilization.memory}%</span>
+                                </div>
                             </div>
                             <hr style="border: 0; border-top: 1px solid #394666;">
                             <div class="card-title" style="margin-bottom: 10px;">Temperature</div>
@@ -361,21 +445,34 @@
                         </div>
                     `;
                 });
-                
+
                 document.getElementById('gpuContent').innerHTML = html;
+
+                // Draw gauges after content is inserted
+                setTimeout(() => {
+                    data.gpus.forEach((gpu, index) => {
+                        drawGauge(`gpu-gpu-${index}`, gpu.utilization.gpu, 'GPU');
+                        drawGauge(`gpu-mem-${index}`, gpu.utilization.memory, 'Mem');
+                        
+                        // Update gauge periodically for live cycles
+                        setInterval(() => {
+                            fetchGPUStats(); // Re-fetch to get updated utilization values
+                        }, 2000);
+                    });
+                }, 100);
             } catch (error) {
                 console.log('No GPU data available');
             }
         }
 
-        // Fetch Drive stats
+        // Fetch Drive stats - NO auto refresh, only manual
         async function fetchDriveStats() {
             try {
                 const response = await fetch('/api/drives');
                 const data = await response.json();
-                
+
                 let html = '';
-                
+
                 if (data.partitions && data.partitions.length > 0) {
                     data.partitions.forEach(partition => {
                         html += `
@@ -398,7 +495,7 @@
                 } else {
                     html = '<div class="loading">No partitions found</div>';
                 }
-                
+
                 document.getElementById('drivesContent').innerHTML = html;
             } catch (error) {
                 document.getElementById('drivesContent').innerHTML = `<div class="error">Error fetching drive stats</div>`;
@@ -410,23 +507,23 @@
             try {
                 const response = await fetch('/api/network-drives');
                 const data = await response.json();
-                
+
                 if (!data.drives || data.drives.length === 0) {
                     document.getElementById('networkDriveCard').style.display = 'none';
                     return;
                 }
-                
+
                 let html = '<div class="stat-row"><span class="stat-label">Drive Letter</span><span class="stat-value">UNC Path</span></div>';
-                
+
                 data.drives.forEach(drive => {
                     html += `
                         <div class="stat-row">
-                            <span class="stat-label" style="color: #00d4ff;">${drive.drive_letter}</span>
+                            <span class="stat-label" style="color: #FFB450;">${drive.drive_letter}</span>
                             <span class="stat-value">${drive.unc_path}</span>
                         </div>
                     `;
                 });
-                
+
                 document.getElementById('networkDrivesContent').innerHTML = html;
             } catch (error) {
                 console.log('No network drives found');
@@ -438,9 +535,9 @@
             try {
                 const response = await fetch('/api/pc');
                 const data = await response.json();
-                
+
                 const uptimeText = formatDuration(data.uptime_seconds);
-                document.getElementById('uptimeContent').innerHTML = `<div style="font-size: 1.5rem; color: #00d4ff;">${uptimeText}</div>`;
+                document.getElementById('uptimeContent').innerHTML = `<div style="font-size: 1.5rem; color: #FFB450;">${uptimeText}</div>`;
             } catch (error) {
                 document.getElementById('uptimeContent').innerHTML = `<div class="loading">Loading...</div>`;
             }
@@ -450,23 +547,22 @@
         function init() {
             fetchPCStats();
             fetchGPUStats();
-            fetchDriveStats();
+            fetchDriveStats();  // Initial load only, no auto-refresh
             fetchNetworkDrives();
             fetchUptime();
-            
+
             setInterval(() => {
                 fetchPCStats();
                 fetchGPUStats();
-                fetchDriveStats();
-                fetchUptime();
-            }, 5000); // Refresh every 5 seconds
+                // Note: Drives NOT refreshed here - only manual refresh updates them
+            }, 5000); // Refresh CPU/Memory/GPU every 5 seconds
         }
 
-        // Manual refresh button
+        // Manual refresh button - updates ALL data including drives
         document.getElementById('refreshBtn').addEventListener('click', () => {
             fetchPCStats();
             fetchGPUStats();
-            fetchDriveStats();
+            fetchDriveStats();  // Now includes drives on manual click
             fetchNetworkDrives();
             fetchUptime();
         });
