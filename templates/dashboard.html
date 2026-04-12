@@ -193,7 +193,7 @@
         <h1>📊 PC Statistics Dashboard</h1>
         <p class="subtitle">Real-time system monitoring via ctop</p>
 
-        <button id="refreshBtn" class="refresh-btn">🔄 Refresh Data (Manual for Drives)</button>
+        <button id="refreshBtn" class="refresh-btn">🔄 Refresh Data (Manual for Network Drives)</button>
 
         <div class="stats-grid">
             <!-- PC Stats Card -->
@@ -220,10 +220,10 @@
                 </div>
             </div>
 
-            <!-- Drive Stats Card -->
-            <div class="card" id="driveCard">
-                <h2 class="card-title">💾 Drives</h2>
-                <div id="drivesContent">
+            <!-- Local Drives Card -->
+            <div class="card" id="localDriveCard">
+                <h2 class="card-title">💾 Local Drives</h2>
+                <div id="localDrivesContent">
                     <div class="loading">Loading...</div>
                 </div>
             </div>
@@ -544,8 +544,8 @@
             }
         }
 
-        // Fetch Drive stats - NO auto refresh, only manual
-        async function fetchDriveStats() {
+        // Fetch Local Drive stats - NO auto refresh, only manual
+        async function fetchLocalDriveStats() {
             try {
                 const response = await fetch('/api/drives');
                 const data = await response.json();
@@ -554,34 +554,37 @@
 
                 if (data.partitions && data.partitions.length > 0) {
                     data.partitions.forEach(partition => {
-                        html += `
-                            <div class="stat-row">
-                                <span class="stat-label">${partition.device}</span>
-                                <span class="stat-value">${partition.mountpoint}</span>
-                            </div>
-                            <div class="progress-bar" style="margin-top: 5px;">
-                                <div class="progress-fill" style="width: ${partition.percent}%"></div>
-                            </div>
-                            <div class="stat-row">
-                                <span class="stat-label">${partition.percent}% Used</span>
-                            </div>
-                            <div class="stat-row">
-                                <span class="stat-label">Free</span>
-                                <span class="stat-value">${partition.free_gb} GB</span>
-                            </div>
-                        `;
+                        // Filter out network drives (remote, SMB, etc.)
+                        if (!partition.opts.includes('remote')) {
+                            html += `
+                                <div class="stat-row">
+                                    <span class="stat-label">${partition.device}</span>
+                                    <span class="stat-value">${partition.mountpoint}</span>
+                                </div>
+                                <div class="progress-bar" style="margin-top: 5px;">
+                                    <div class="progress-fill" style="width: ${partition.percent}%"></div>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">${partition.percent}% Used</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Free</span>
+                                    <span class="stat-value">${partition.free_gb} GB</span>
+                                </div>
+                            `;
+                        }
                     });
                 } else {
-                    html = '<div class="loading">No partitions found</div>';
+                    html = '<div class="loading">No local drives found</div>';
                 }
 
-                document.getElementById('drivesContent').innerHTML = html;
+                document.getElementById('localDrivesContent').innerHTML = html;
             } catch (error) {
-                document.getElementById('drivesContent').innerHTML = `<div class="error">Error fetching drive stats</div>`;
+                document.getElementById('localDrivesContent').innerHTML = `<div class="error">Error fetching drive stats</div>`;
             }
         }
 
-        // Fetch Network Drive stats
+        // Fetch Network Drive stats - NO auto refresh, only manual
         async function fetchNetworkDrives() {
             try {
                 const response = await fetch('/api/network-drives');
@@ -627,7 +630,7 @@
             fetchPCStats();  // Sets up its own interval timer
             fetchGPUStats();  // Sets up its own interval timer
             fetchTempStats();  // Initial load
-            fetchDriveStats();  // Initial load only, no auto-refresh
+            fetchLocalDriveStats();  // Initial load only, no auto-refresh
             fetchNetworkDrives();
             fetchUptime();
 
@@ -639,8 +642,8 @@
             fetchPCStats();
             fetchGPUStats();
             fetchTempStats();  // Update temps on manual click
-            fetchDriveStats();  // Now includes drives on manual click
-            fetchNetworkDrives();
+            fetchLocalDriveStats();  // Update local drives on manual click
+            fetchNetworkDrives();  // Update network drives on manual click
             fetchUptime();
         });
 
