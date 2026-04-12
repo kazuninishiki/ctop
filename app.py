@@ -6,8 +6,9 @@ Serves real-time PC statistics including:
 - GPU specs (NVIDIA via NVML)
 - Drive specs (disk usage, partitions)
 - Network drives (mapped drives on Windows)
+- CPU temperature (via OpenHardwareMonitor)
 
-Dependencies: flask, psutil, pynvml
+Dependencies: flask, psutil, pynvml, requests
 """
 
 import json
@@ -18,6 +19,7 @@ import winreg
 from functools import wraps
 
 import psutil
+import requests
 from flask import Flask, jsonify, render_template
 
 # Try to import pynvml for NVIDIA GPU stats
@@ -27,8 +29,46 @@ try:
 except ImportError:
     NVML_AVAILABLE = False
 
+# OpenHardwareMonitor URL
+OHM_URL = "http://localhost:8085/data.json"
+
 
 app = Flask(__name__)
+
+
+def walk_tree(node, results=None):
+    """Recursively walk OHM JSON tree to find sensor nodes"""
+    if results is None:
+        results = []
+    if isinstance(node, dict):
+        if 'Text' in node and 'Value' in node:
+            results.append(node)
+        for k, v in node.items():
+            walk_tree(v, results)
+    elif isinstance(node, list):
+        for item in node:
+            walk_tree(item, results)
+    return results
+
+
+def get_ohm_temperatures():
+    """Get temperatures from OpenHardwareMonitor"""
+    try:
+        r = requests.get(OHM_URL, timeout=2)
+        data = r.json()
+        all_nodes = walk_tree(data)
+        
+        temps = []
+        for node in all_nodes:
+            if '°C' in str(node.get('Value', '')):
+                temps.append({
+                    'name': node['Text'],
+                    'value': node['Value']
+                })
+        
+        return temps if temps else None
+    except Exception as e:
+        return None
 
 
 def json_response(data):
@@ -117,7 +157,7 @@ def api_gpu():
         
         for i in range(device_count):
             handle = pynvml.nvmlDeviceGetHandleByIndex(i)
-
+            
             # Handle both old (bytes) and new (str) pynvml versions
             gpu_name = pynvml.nvmlDeviceGetName(handle)
             if isinstance(gpu_name, bytes):
@@ -158,7 +198,7 @@ def api_gpu():
                 pass
             
             gpus.append(gpu_info)
-        
+
         pynvml.nvmlShutdown()
         
         return {
@@ -172,6 +212,39 @@ def api_gpu():
             except Exception:
                 pass
         return {"error": str(e), "message": "Failed to collect GPU stats"}
+
+
+@app.route('/api/temperatures')
+def api_temperatures():
+    """
+    CPU and GPU temperatures endpoint
+    
+    Returns:
+        dict: All available temperatures from OpenHardwareMonitor and NVML
+    """
+    # Get temperatures from OpenHardwareMonitor
+    ohm_temps = get_ohm_temperatures()
+    
+    # Get GPU temperature from NVML
+    gpu_temp = None
+    if NVML_AVAILABLE:
+        try:
+            pynvml.nvmlInit()
+            device_count = pynvml.nvmlDeviceGetCount()
+            if device_count > 0:
+                handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+                gpu_temp = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
+            pynvml.nvmlShutdown()
+        except Exception:
+            pass
+    
+    result = {
+        "openhardwaremonitor": ohm_temps if ohm_temps else [],
+        "nvidia_nvml": {"gpu_temperature_celsius": gpu_temp} if gpu_temp is not None else None,
+        "note": "CPU temperatures require OpenHardwareMonitor with Remote Web Server enabled"
+    }
+    
+    return result
 
 
 @app.route('/api/drives')
