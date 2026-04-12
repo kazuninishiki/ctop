@@ -29,8 +29,9 @@ try:
 except ImportError:
     NVML_AVAILABLE = False
 
-# OpenHardwareMonitor URL
+# OpenHardwareMonitor/LibreHardwareMonitor URLs
 OHM_URL = "http://localhost:8085/data.json"
+LHM_URL = "http://localhost:8086/data.json"
 
 
 app = Flask(__name__)
@@ -52,23 +53,48 @@ def walk_tree(node, results=None):
 
 
 def get_ohm_temperatures():
-    """Get temperatures from OpenHardwareMonitor"""
+    """Get temperatures from OpenHardwareMonitor or LibreHardwareMonitor"""
+    # Try OHM first (port 8085)
     try:
         r = requests.get(OHM_URL, timeout=2)
-        data = r.json()
-        all_nodes = walk_tree(data)
-        
-        temps = []
-        for node in all_nodes:
-            if '°C' in str(node.get('Value', '')):
-                temps.append({
-                    'name': node['Text'],
-                    'value': node['Value']
-                })
-        
-        return temps if temps else None
-    except Exception as e:
-        return None
+        if r.status_code == 200:
+            data = r.json()
+            all_nodes = walk_tree(data)
+            
+            temps = []
+            for node in all_nodes:
+                if '°C' in str(node.get('Value', '')):
+                    temps.append({
+                        'name': node['Text'],
+                        'value': node['Value']
+                    })
+            
+            if temps:
+                return temps, "OpenHardwareMonitor"
+    except Exception:
+        pass
+    
+    # Try LHM (port 8086)
+    try:
+        r = requests.get(LHM_URL, timeout=2)
+        if r.status_code == 200:
+            data = r.json()
+            all_nodes = walk_tree(data)
+            
+            temps = []
+            for node in all_nodes:
+                if '°C' in str(node.get('Value', '')):
+                    temps.append({
+                        'name': node['Text'],
+                        'value': node['Value']
+                    })
+            
+            if temps:
+                return temps, "LibreHardwareMonitor"
+    except Exception:
+        pass
+    
+    return None, None
 
 
 def json_response(data):
@@ -220,10 +246,10 @@ def api_temperatures():
     CPU and GPU temperatures endpoint
     
     Returns:
-        dict: All available temperatures from OpenHardwareMonitor and NVML
+        dict: All available temperatures from OHM, LHM, and NVML
     """
-    # Get temperatures from OpenHardwareMonitor
-    ohm_temps = get_ohm_temperatures()
+    # Get temperatures from OpenHardwareMonitor or LibreHardwareMonitor
+    temps, source = get_ohm_temperatures()
     
     # Get GPU temperature from NVML
     gpu_temp = None
@@ -239,9 +265,10 @@ def api_temperatures():
             pass
     
     result = {
-        "openhardwaremonitor": ohm_temps if ohm_temps else [],
+        "source": source or "None",
+        "hardware_monitor_temps": temps if temps else [],
         "nvidia_nvml": {"gpu_temperature_celsius": gpu_temp} if gpu_temp is not None else None,
-        "note": "CPU temperatures require OpenHardwareMonitor with Remote Web Server enabled"
+        "note": "Enable Remote Web Server in OpenHardwareMonitor (port 8085) or LibreHardwareMonitor (port 8086)"
     }
     
     return result
