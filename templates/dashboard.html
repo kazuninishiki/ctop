@@ -327,33 +327,15 @@
 
                 let html = `
                     <div class="stat-row">
-                        <span class="stat-label">CPU Physical Cores</span>
-                        <span class="stat-value">${data.cpu.physical_cores}</span>
-                    </div>
-                    <div class="stat-row">
-                        <span class="stat-label">CPU Logical Cores</span>
-                        <span class="stat-value">${data.cpu.logical_cores}</span>
-                    </div>
-                    <div class="stat-row">
-                        <span class="stat-label">OS Version</span>
-                        <span class="stat-value" style="text-align: left;">${data.os.system} ${data.os.release}</span>
-                    </div>
-                    <div class="stat-row">
-                        <span class="stat-label">Hostname</span>
-                        <span class="stat-value">${data.os.hostname}</span>
-                    </div>
-                    <hr style="border: 0; border-top: 1px solid #394666;">
-                    <div class="card-title" style="margin-bottom: 15px;">Memory</div>
-                    <div class="stat-row">
-                        <span class="stat-label">Total</span>
+                        <span class="stat-label">Memory Total</span>
                         <span class="stat-value">${formatBytes(data.memory.total_gb * (1024**3))}</span>
                     </div>
                     <div class="stat-row">
-                        <span class="stat-label">Used</span>
+                        <span class="stat-label">Memory Used</span>
                         <span class="stat-value" style="color: #FFB450;">${formatBytes(data.memory.used_gb * (1024**3))}</span>
                     </div>
                     <div class="stat-row">
-                        <span class="stat-label">Available</span>
+                        <span class="stat-label">Memory Available</span>
                         <span class="stat-value">${formatBytes(data.memory.available_gb * (1024**3))}</span>
                     </div>
                     <div class="progress-bar">
@@ -361,23 +343,6 @@
                     </div>
                     <div class="stat-row" style="margin-top: 5px;">
                         <span class="stat-label">${data.memory.percent}% Used</span>
-                    </div>
-                    <hr style="border: 0; border-top: 1px solid #394666;">
-                    <div class="card-title" style="margin-bottom: 15px;">Disk (C:)</div>
-                    <div class="stat-row">
-                        <span class="stat-label">Total</span>
-                        <span class="stat-value">${data.disk.total_gb} GB</span>
-                    </div>
-                    <div class="stat-row">
-                        <span class="stat-label">Used</span>
-                        <span class="stat-value" style="color: #FFB450;">${data.disk.used_gb} GB</span>
-                    </div>
-                    <div class="stat-row">
-                        <span class="stat-label">Free</span>
-                        <span class="stat-value">${data.disk.free_gb} GB</span>
-                    </div>
-                    <div class="progress-bar">
-                        <div class="progress-fill" style="width: ${data.disk.percent}%"></div>
                     </div>
                 `;
 
