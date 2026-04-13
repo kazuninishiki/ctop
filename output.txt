@@ -1,0 +1,15 @@
+O:\workspace\ctop\app.py:29: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml
+Starting PC Statistics Web Server...
+Visit http://localhost:18082 for the dashboard
+ * Serving Flask app 'app'
+ * Debug mode: on
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:18082
+ * Running on http://10.10.10.18:18082
+Press CTRL+C to quit
+ * Restarting with watchdog (windowsapi)
+O:\workspace\ctop\app.py:29: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml
+Another instance of ctop is already running on port 18082

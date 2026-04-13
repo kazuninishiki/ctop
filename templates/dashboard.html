@@ -281,7 +281,7 @@
         function drawGauge(canvasId, percentage, label) {
             const canvas = document.getElementById(canvasId);
             if (!canvas) return;
-            
+
             const ctx = canvas.getContext('2d');
             const width = canvas.width;
             const height = canvas.height;
@@ -289,7 +289,7 @@
             const centerX = width / 2;
             const centerY = height / 2 + 5;
 
-            // Clear canvas
+            // Clear and redraw gauge smoothly (no DOM manipulation)
             ctx.clearRect(0, 0, width, height);
 
             // Background arc (full circle)
@@ -323,7 +323,22 @@
             ctx.fillText(label, centerX, centerY + 30);
         }
 
-        // Fetch PC stats with gauges
+        // Update gauge value without redrawing entire DOM
+        function updateGaugeValue(canvasId, percentage, label) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+
+            drawGauge(canvasId, percentage, label);
+
+            // Also update the text value next to it
+            const valueId = canvasId.replace('-gauge', '-val');
+            const valueEl = document.getElementById(valueId);
+            if (valueEl) {
+                valueEl.textContent = `${percentage}%`;
+            }
+        }
+
+        // Fetch PC stats with gauges - initial load builds DOM, subsequent updates just refresh values
         async function fetchPCStats() {
             try {
                 const response = await fetch('/api/pc');
@@ -334,60 +349,74 @@
                     return;
                 }
 
-                let html = `
-                    <div class="stat-row">
-                        <span class="stat-label">Memory Total</span>
-                        <span class="stat-value">${formatBytes(data.memory.total_gb * (1024**3))}</span>
-                    </div>
-                    <div class="stat-row">
-                        <span class="stat-label">Memory Used</span>
-                        <span class="stat-value" style="color: #FFB450;">${formatBytes(data.memory.used_gb * (1024**3))}</span>
-                    </div>
-                    <div class="stat-row">
-                        <span class="stat-label">Memory Available</span>
-                        <span class="stat-value">${formatBytes(data.memory.available_gb * (1024**3))}</span>
-                    </div>
-                    <hr style="border: 0; border-top: 1px solid #394666;">
-                    <div class="card-title" style="margin-bottom: 15px;">Live Usage</div>
-                    <div class="gauge-container">
-                        <div class="gauge-wrapper">
-                            <canvas id="cpu-gauge" width="120" height="80"></canvas>
-                            <span class="gauge-label">CPU</span>
-                            <span class="gauge-value" id="cpu-val">${data.cpu.percent}%</span>
+                // Check if this is initial load (no gauges exist yet)
+                const cpuGaugeExists = document.getElementById('cpu-gauge');
+                
+                if (!cpuGaugeExists) {
+                    // Initial load - build the DOM structure with gauges
+                    let html = `
+                        <div class="stat-row">
+                            <span class="stat-label">Memory Total</span>
+                            <span class="stat-value">${formatBytes(data.memory.total_gb * (1024**3))}</span>
                         </div>
-                        <div class="gauge-wrapper">
-                            <canvas id="mem-gauge" width="120" height="80"></canvas>
-                            <span class="gauge-label">Memory</span>
-                            <span class="gauge-value" id="mem-val">${data.memory.percent}%</span>
+                        <div class="stat-row">
+                            <span class="stat-label">Memory Used</span>
+                            <span class="stat-value" style="color: #FFB450;">${formatBytes(data.memory.used_gb * (1024**3))}</span>
                         </div>
-                    </div>
-                `;
+                        <div class="stat-row">
+                            <span class="stat-label">Memory Available</span>
+                            <span class="stat-value">${formatBytes(data.memory.available_gb * (1024**3))}</span>
+                        </div>
+                        <hr style="border: 0; border-top: 1px solid #394666;">
+                        <div class="card-title" style="margin-bottom: 15px;">Live Usage</div>
+                        <div class="gauge-container">
+                            <div class="gauge-wrapper">
+                                <canvas id="cpu-gauge" width="120" height="80"></canvas>
+                                <span class="gauge-label">CPU</span>
+                                <span class="gauge-value" id="cpu-val">${data.cpu.percent}%</span>
+                            </div>
+                            <div class="gauge-wrapper">
+                                <canvas id="mem-gauge" width="120" height="80"></canvas>
+                                <span class="gauge-label">Memory</span>
+                                <span class="gauge-value" id="mem-val">${data.memory.percent}%</span>
+                            </div>
+                        </div>
+                    `;
 
-                document.getElementById('pcContent').innerHTML = html;
+                    document.getElementById('pcContent').innerHTML = html;
 
-                // Draw gauges after content is inserted
-                setTimeout(() => {
+                    // Draw gauges after content is inserted
+                    setTimeout(() => {
+                        drawGauge('cpu-gauge', data.cpu.percent, 'CPU');
+                        drawGauge('mem-gauge', data.memory.percent, 'Mem');
+                    }, 10);
+                } else {
+                    // Subsequent updates - just update the values without rebuilding DOM
+                    document.getElementById('cpu-val').textContent = `${data.cpu.percent}%`;
+                    document.getElementById('mem-val').textContent = `${data.memory.percent}%`;
+                    
+                    // Update gauges smoothly
                     drawGauge('cpu-gauge', data.cpu.percent, 'CPU');
                     drawGauge('mem-gauge', data.memory.percent, 'Mem');
-                    
-                    // Clear any existing timer before creating new one
-                    if (pcTimers.has('pc')) {
-                        clearInterval(pcTimers.get('pc'));
-                    }
-                    
-                    // Update gauges every 2 seconds
-                    const timerId = setInterval(() => {
-                        fetchPCStats();
-                    }, 2000);
-                    
-                    pcTimers.set('pc', timerId);
-                }, 100);
+                }
+
+                // Clear any existing timer before creating new one
+                if (pcTimers.has('pc')) {
+                    clearInterval(pcTimers.get('pc'));
+                }
+
+                // Update gauges every 2 seconds
+                const timerId = setInterval(() => {
+                    fetchPCStats();
+                }, 2000);
+
+                pcTimers.set('pc', timerId);
             } catch (error) {
                 document.getElementById('pcContent').innerHTML = `<div class="error">Error fetching PC stats</div>`;
             }
         }
 
-        // Fetch GPU stats with gauges for utilization
+        // Fetch GPU stats - initial load builds DOM, subsequent updates just refresh values
         async function fetchGPUStats() {
             try {
                 const response = await fetch('/api/gpu');
@@ -403,73 +432,92 @@
                     return;
                 }
 
-                let html = '';
-                data.gpus.forEach((gpu, index) => {
-                    html += `
-                        <div class="gpu-item">
-                            <div class="gpu-name">${gpu.name}</div>
-                            <div class="stat-row">
-                                <span class="stat-label">Memory Total</span>
-                                <span class="stat-value">${gpu.memory.total_mb} MB</span>
-                            </div>
-                            <div class="stat-row">
-                                <span class="stat-label">Memory Free</span>
-                                <span class="stat-value" style="color: #FFB450;">${gpu.memory.free_mb} MB</span>
-                            </div>
-                            <div class="stat-row">
-                                <span class="stat-label">Memory Used</span>
-                                <span class="stat-value">${gpu.memory.used_mb} MB</span>
-                            </div>
-                            ${gpu.power.watts ? `
-                            <div class="stat-row">
-                                <span class="stat-label">Power Usage</span>
-                                <span class="stat-value">${gpu.power.watts} W</span>
-                            </div>` : ''}
-                            <hr style="border: 0; border-top: 1px solid #394666;">
-                            <div class="card-title" style="margin-bottom: 10px;">GPU Usage (Live)</div>
-                            <div class="gauge-container">
-                                <div class="gauge-wrapper">
-                                    <canvas id="gpu-gpu-${index}" width="120" height="80"></canvas>
-                                    <span class="gauge-label">GPU</span>
-                                    <span class="gauge-value" id="gpu-gpu-val-${index}">${gpu.utilization.gpu}%</span>
-                                </div>
-                                <div class="gauge-wrapper">
-                                    <canvas id="gpu-mem-${index}" width="120" height="80"></canvas>
-                                    <span class="gauge-label">Memory</span>
-                                    <span class="gauge-value" id="gpu-mem-val-${index}">${gpu.utilization.memory}%</span>
-                                </div>
-                            </div>
-                        </div>
-                    `;
-                });
-
-                document.getElementById('gpuContent').innerHTML = html;
-
-                // Draw gauges after content is inserted
-                setTimeout(() => {
+                // Check if gauges already exist (initial load vs update)
+                const firstGpuGaugeExists = document.getElementById('gpu-gpu-0');
+                
+                if (!firstGpuGaugeExists) {
+                    // Initial load - build the DOM structure with gauges
+                    let html = '';
                     data.gpus.forEach((gpu, index) => {
-                        drawGauge(`gpu-gpu-${index}`, gpu.utilization.gpu, 'GPU');
-                        
-                        // Calculate actual memory usage percentage (used / total * 100)
-                        const memUsagePercent = gpu.memory.total_mb > 0 
-                            ? Math.round((gpu.memory.used_mb / gpu.memory.total_mb) * 100) 
-                            : 0;
-                        drawGauge(`gpu-mem-${index}`, memUsagePercent, 'Mem');
-
-                        // Clear any existing timer for this GPU before creating new one
-                        const key = `gpu-${index}`;
-                        if (gpuTimers.has(key)) {
-                            clearInterval(gpuTimers.get(key));
-                        }
-
-                        // Update gauge periodically for live cycles - 2 seconds
-                        const timerId = setInterval(() => {
-                            fetchGPUStats(); // Re-fetch to get updated utilization values
-                        }, 2000);
-                        
-                        gpuTimers.set(key, timerId);
+                        html += `
+                            <div class="gpu-item">
+                                <div class="gpu-name">${gpu.name}</div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Memory Total</span>
+                                    <span class="stat-value">${gpu.memory.total_mb} MB</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Memory Free</span>
+                                    <span class="stat-value" style="color: #FFB450;">${gpu.memory.free_mb} MB</span>
+                                </div>
+                                <div class="stat-row">
+                                    <span class="stat-label">Memory Used</span>
+                                    <span class="stat-value">${gpu.memory.used_mb} MB</span>
+                                </div>
+                                ${gpu.power.watts ? `
+                                <div class="stat-row">
+                                    <span class="stat-label">Power Usage</span>
+                                    <span class="stat-value">${gpu.power.watts} W</span>
+                                </div>` : ''}
+                                <hr style="border: 0; border-top: 1px solid #394666;">
+                                <div class="card-title" style="margin-bottom: 10px;">GPU Usage (Live)</div>
+                                <div class="gauge-container">
+                                    <div class="gauge-wrapper">
+                                        <canvas id="gpu-gpu-${index}" width="120" height="80"></canvas>
+                                        <span class="gauge-label">GPU</span>
+                                        <span class="gauge-value" id="gpu-gpu-val-${index}">${gpu.utilization.gpu}%</span>
+                                    </div>
+                                    <div class="gauge-wrapper">
+                                        <canvas id="gpu-mem-${index}" width="120" height="80"></canvas>
+                                        <span class="gauge-label">Memory</span>
+                                        <span class="gauge-value" id="gpu-mem-val-${index}">${Math.round((gpu.memory.used_mb / gpu.memory.total_mb) * 100)}%</span>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
                     });
-                }, 100);
+
+                    document.getElementById('gpuContent').innerHTML = html;
+
+                    // Draw gauges after content is inserted
+                    setTimeout(() => {
+                        data.gpus.forEach((gpu, index) => {
+                            drawGauge(`gpu-gpu-${index}`, gpu.utilization.gpu, 'GPU');
+
+                            const memUsagePercent = gpu.memory.total_mb > 0
+                                ? Math.round((gpu.memory.used_mb / gpu.memory.total_mb) * 100)
+                                : 0;
+                            drawGauge(`gpu-mem-${index}`, memUsagePercent, 'Mem');
+
+                            // Clear any existing timer for this GPU before creating new one
+                            const key = `gpu-${index}`;
+                            if (gpuTimers.has(key)) {
+                                clearInterval(gpuTimers.get(key));
+                            }
+
+                            // Update gauge periodically for live cycles - 2 seconds
+                            const timerId = setInterval(() => {
+                                fetchGPUStats();
+                            }, 2000);
+
+                            gpuTimers.set(key, timerId);
+                        });
+                    }, 10);
+                } else {
+                    // Subsequent updates - just update the values without rebuilding DOM
+                    data.gpus.forEach((gpu, index) => {
+                        document.getElementById(`gpu-gpu-val-${index}`).textContent = `${gpu.utilization.gpu}%`;
+
+                        const memUsagePercent = gpu.memory.total_mb > 0
+                            ? Math.round((gpu.memory.used_mb / gpu.memory.total_mb) * 100)
+                            : 0;
+                        document.getElementById(`gpu-mem-val-${index}`).textContent = `${memUsagePercent}%`;
+
+                        // Update gauges smoothly
+                        drawGauge(`gpu-gpu-${index}`, gpu.utilization.gpu, 'GPU');
+                        drawGauge(`gpu-mem-${index}`, memUsagePercent, 'Mem');
+                    });
+                }
             } catch (error) {
                 console.log('No GPU data available');
             }
@@ -627,6 +675,18 @@
             fetchTempStats();  // Update temps on manual click
             fetchLocalDriveStats();  // Update both local and network drives on manual click
             fetchUptime();
+        });
+
+        // Cleanup timers on page unload to prevent memory leaks
+        window.addEventListener('beforeunload', function() {
+            for (const timer of pcTimers.values()) {
+                clearInterval(timer);
+            }
+            for (const timer of gpuTimers.values()) {
+                clearInterval(timer);
+            }
+            pcTimers.clear();
+            gpuTimers.clear();
         });
 
         // Start on page load

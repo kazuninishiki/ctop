@@ -1,0 +1,21 @@
+# Python build artifacts
+__pycache__/
+*.pyc
+*.log
+
+# PyInstaller build directories
+build/
+dist/
+
+# Test files
+test_*.py
+
+# IDE and editor files
+.idea/
+.vscode/
+*.sublime-*
+*.swp
+*.swo
+
+# Logs
+app.log
