@@ -1,12 +1,12 @@
 # Implementation Plan
 
-## Phase 1: Project Setup (Current)
+## Phase 1: Project Setup (Completed)
 - [x] Create `project.md` - Project overview and documentation
 - [x] Create `requirements.txt` with dependencies
 - [x] Create `app.py` - Main Flask application
 - [x] Create `templates/` directory for HTML templates
 
-## Phase 2: Data Collection Functions
+## Phase 2: Data Collection Functions (Completed)
 
 ### PC Stats (psutil + winreg)
 - [x] CPU info (cores, frequency, usage)
@@ -37,7 +37,7 @@
 - [x] UNC path resolution
 - [x] Connection status via psutil `remote` mount option
 
-## Phase 3: Flask Application
+## Phase 3: Flask Application (Completed)
 
 ### Routes
 - [x] `/` - HTML dashboard page
@@ -53,16 +53,16 @@
 - [x] Responsive grid layout
 - [x] Cards for each stats section
 - [x] Auto-refresh functionality via JavaScript
-- [x] Live circular gauges for CPU/Memory/GPU utilization
+- [x] JavaScript timer cleanup on page navigation
 
-## Phase 4: Testing & Documentation
+## Phase 4: Testing & Documentation (Completed)
 
 - [x] Test all endpoints on Windows 11
 - [x] Verify NVIDIA GPU detection
 - [x] Check network drive mapping
 - [x] Update `README.md` with usage instructions
 
-## Phase 5: Enhancements
+## Phase 5: Enhancements (Completed)
 
 ### Temperature Support
 - [x] LibreHardwareMonitor support (port 8085)
@@ -76,3 +76,9 @@
 - [x] Add temperature dashboard card
 - [x] Swap GPU Stats and Temperature card positions
 - [x] Updated viewport width (1400px → 1800px max-width)
+
+### Reliability & Stability
+- [x] Implement logging with file rotation
+- [x] Implement temperature data caching (TTL)
+- [x] Add unit tests for core functions
+- [x] Make HTTP timeouts and cache TTL configurable via config.ini

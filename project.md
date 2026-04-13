@@ -18,10 +18,10 @@ This application monitors and exposes system information including:
 │         Flask Web Server            │
 ├─────────────────────────────────────┤
 │  ┌───────────────────────────────┐  │
-│  │   Data Collection Layer     │  │
+│  │   Data Collection Layer      │  │
 │  ├──────────┬──────────┬───────┤  │
-│  │ psutil   │ pynvml   │winreg │  │
-│  │ (general)│ (NVIDIA) │(Windows)│
+│  │ psutil   │ nvidia-ml-py │winreg │  │
+│  │ (general)│ (NVIDIA)     │(Windows)│  │
 │  └──────────┴──────────┴───────┘  │
 ├─────────────────────────────────────┤
 │         API Endpoints               │
@@ -38,25 +38,18 @@ This application monitors and exposes system information including:
 - Python >= 3.7
 - Flask >= 2.0.0
 - psutil >= 5.9.0
-- pynvml >= 11.0.0
+- nvidia-ml-py (via pynvml) >= 11.0.0
 - requests >= 2.28.0
-- Windows 11 (tested)
+- pytest >= 7.0.0
 
 ## Installation
 
 ```bash
+# Install dependencies
 pip install -r requirements.txt
+
+# Run the application
 python app.py
-```
-
-## Configuration
-
-Create or edit `config.ini` to customize drive visibility:
-
-```ini
-[drives]
-# Drive letters to hide from the dashboard (comma-separated)
-hide_drives=D,E,F
 ```
 
 ## API Endpoints
@@ -66,7 +59,7 @@ hide_drives=D,E,F
 | `/` | HTML dashboard with live updates |
 | `/api/pc` | PC specs and memory utilization |
 | `/api/gpu` | NVIDIA GPU specs, memory, power, utilization gauges |
-| `/api/temperatures` | CPU/GPU temperatures from OHM/LHM and NVML |
+| `/api/temperatures` | CPU/GPU temperatures from OHM/LHM (with 10s caching) |
 | `/api/drives` | Disk drive information (local drives only) |
 | `/api/network-drives` | Connected network drives with UNC paths |
 
