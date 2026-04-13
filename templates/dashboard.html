@@ -235,16 +235,18 @@
                     <div class="loading">Loading...</div>
                 </div>
             </div>
-        </div>
 
-        <!-- Uptime Card -->
-        <div class="stats-grid" style="grid-template-columns: 1fr;">
-            <div class="card">
+            <!-- Uptime Card -->
+            <div class="card" id="uptimeCard">
                 <h2 class="card-title">⏱️ System Uptime</h2>
                 <div id="uptimeContent" style="text-align: center; padding: 20px;">
                     <div class="loading">Loading...</div>
                 </div>
             </div>
+        </div>
+
+        <!-- Additional row for more cards if needed -->
+        <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));">
         </div>
     </div>
 
@@ -252,6 +254,56 @@
         // Global timers for updates - prevents multiple intervals from stacking
         const gpuTimers = new Map();
         const pcTimers = new Map();
+
+        // Configuration - can be overridden via query params or localStorage
+        const REFRESH_CONFIG = {
+            interval: 2000,           // Base refresh interval (ms)
+            useBatchEndpoint: false,  // Use /api/all endpoint instead of individual endpoints
+            staggerDelays: {          // Stagger delays for each card (ms)
+                pc: 0,
+                gpu: 500,
+                temp: 1000,
+                localDrives: 1500,
+                networkDrives: 2000   // Network drives refresh manually only
+            }
+        };
+
+        // Load config from localStorage if available
+        try {
+            const savedConfig = localStorage.getItem('ctop-refresh-config');
+            if (savedConfig) {
+                Object.assign(REFRESH_CONFIG, JSON.parse(savedConfig));
+            }
+        } catch (e) {
+            console.log('Could not load refresh config from localStorage');
+        }
+
+        // Manual refresh flag for network drives
+        let manualRefreshTriggered = false;
+
+        // Fetch all data via batch endpoint (performance optimized)
+        async function fetchAllData() {
+            try {
+                const response = await fetch('/api/all');
+                const data = await response.json();
+
+                if (data.error) {
+                    console.error('Batch API error:', data.message);
+                    return false;
+                }
+
+                // Update individual cards with batch data
+                if (data.pc) updatePCStats(data.pc, false);  // false = not initial load
+                if (data.gpu) updateGPUStats(data.gpu, false);
+                if (data.temperatures) updateTempStats(data.temperatures, false);
+                if (data.drives) updateLocalDriveStats(data.drives, false);
+
+                return true;
+            } catch (error) {
+                console.error('Error fetching all data:', error);
+                return false;
+            }
+        }
 
         // Format bytes to human readable
         function formatBytes(bytes, decimals = 2) {
@@ -339,7 +391,7 @@
         }
 
         // Fetch PC stats with gauges - initial load builds DOM, subsequent updates just refresh values
-        async function fetchPCStats() {
+        async function fetchPCStats(initialLoad = true) {
             try {
                 const response = await fetch('/api/pc');
                 const data = await response.json();
@@ -351,8 +403,8 @@
 
                 // Check if this is initial load (no gauges exist yet)
                 const cpuGaugeExists = document.getElementById('cpu-gauge');
-                
-                if (!cpuGaugeExists) {
+
+                if (!cpuGaugeExists && initialLoad) {
                     // Initial load - build the DOM structure with gauges
                     let html = `
                         <div class="stat-row">
@@ -394,7 +446,7 @@
                     // Subsequent updates - just update the values without rebuilding DOM
                     document.getElementById('cpu-val').textContent = `${data.cpu.percent}%`;
                     document.getElementById('mem-val').textContent = `${data.memory.percent}%`;
-                    
+
                     // Update gauges smoothly
                     drawGauge('cpu-gauge', data.cpu.percent, 'CPU');
                     drawGauge('mem-gauge', data.memory.percent, 'Mem');
@@ -407,13 +459,18 @@
 
                 // Update gauges every 2 seconds
                 const timerId = setInterval(() => {
-                    fetchPCStats();
-                }, 2000);
+                    fetchPCStats(false);
+                }, REFRESH_CONFIG.interval);
 
                 pcTimers.set('pc', timerId);
             } catch (error) {
                 document.getElementById('pcContent').innerHTML = `<div class="error">Error fetching PC stats</div>`;
             }
+        }
+
+        // Update PC stats from batch data (called by fetchAllData)
+        function updatePCStats(data, initialLoad = true) {
+            fetchPCStats(initialLoad);
         }
 
         // Fetch GPU stats - initial load builds DOM, subsequent updates just refresh values
@@ -657,13 +714,30 @@
             }
         }
 
-        // Initialize all data
+        // Initialize all data with staggered delays for performance
         function init() {
+            // PC stats - starts immediately (highest priority)
             fetchPCStats();  // Sets up its own interval timer
-            fetchGPUStats();  // Sets up its own interval timer
-            fetchTempStats();  // Initial load
-            fetchLocalDriveStats();  // Initial load only, no auto-refresh (handles both local and network)
-            fetchUptime();
+            
+            // GPU stats - slight delay to reduce initial load
+            setTimeout(() => {
+                fetchGPUStats();  // Sets up its own interval timer
+            }, REFRESH_CONFIG.staggerDelays.gpu);
+            
+            // Temperature stats
+            setTimeout(() => {
+                fetchTempStats();  // Initial load
+            }, REFRESH_CONFIG.staggerDelays.temp);
+            
+            // Local drives (no auto-refresh, handles both local and network)
+            setTimeout(() => {
+                fetchLocalDriveStats();
+            }, REFRESH_CONFIG.staggerDelays.localDrives);
+            
+            // Uptime
+            setTimeout(() => {
+                fetchUptime();
+            }, REFRESH_CONFIG.staggerDelays.pc + 500);
 
             // No need for manual refresh loop - PC and GPU have their own timers
         }

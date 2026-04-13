@@ -18,11 +18,13 @@ import platform
 import socket
 import datetime
 import winreg
-from functools import wraps
+from functools import wraps, lru_cache
+from collections import defaultdict
+from time import time
 
 import psutil
 import requests
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 import warnings
 
 # Suppress the deprecation warning from nvidia-ml-py
@@ -59,6 +61,10 @@ HTTP_TIMEOUT = config.getfloat('network', 'http_timeout', fallback=5.0)
 # Temperature cache TTL from config
 TEMPERATURE_CACHE_TTL = config.getint('cache', 'temperature_ttl', fallback=10)
 
+# Server configuration from config.ini
+DEBUG_MODE = config.getboolean('server', 'debug_mode', fallback=False)
+RATE_LIMIT = config.getint('server', 'rate_limit', fallback=0)
+
 # OpenHardwareMonitor/LibreHardwareMonitor URLs
 OHM_URL = "http://localhost:8085/data.json"
 LHM_URL = "http://localhost:8086/data.json"
@@ -66,6 +72,40 @@ LHM_URL = "http://localhost:8086/data.json"
 # Temp cache for temperature data (stores raw sensor list)
 temperature_cache = None
 temperature_cache_time = 0
+
+# Rate limiting storage: {ip: [timestamps]}
+rate_limit_store = defaultdict(list)
+
+
+def rate_limit_decorator(f):
+    """Decorator to limit API requests per IP address"""
+    if RATE_LIMIT <= 0:
+        return f
+    
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        client_ip = request.remote_addr
+        current_time = time()
+        
+        # Clean old timestamps (older than 60 seconds)
+        rate_limit_store[client_ip] = [
+            ts for ts in rate_limit_store[client_ip] 
+            if current_time - ts < 60
+        ]
+        
+        # Check if limit exceeded
+        if len(rate_limit_store[client_ip]) >= RATE_LIMIT:
+            return jsonify({
+                "error": "Rate limit exceeded",
+                "message": f"Too many requests. Please wait {60 - (current_time - rate_limit_store[client_ip][-1]) if rate_limit_store[client_ip] else 60:.0f}s"
+            }), 429
+        
+        # Record this request
+        rate_limit_store[client_ip].append(current_time)
+        return f(*args, **kwargs)
+    
+    return decorated_function
+
 
 app = Flask(__name__)
 
@@ -154,12 +194,14 @@ def get_ohm_temperatures():
 
 
 @app.route('/')
+@rate_limit_decorator
 def index():
     """Render the HTML dashboard"""
     return render_template('dashboard.html')
 
 
 @app.route('/api/pc')
+@rate_limit_decorator
 def api_pc():
     """
     PC specs and details endpoint
@@ -214,6 +256,7 @@ def api_pc():
 
 
 @app.route('/api/gpu')
+@rate_limit_decorator
 def api_gpu():
     """
     NVIDIA GPU specs and details endpoint
@@ -295,6 +338,7 @@ def api_gpu():
 
 
 @app.route('/api/temperatures')
+@rate_limit_decorator
 def api_temperatures():
     """
     CPU and GPU temperatures endpoint
@@ -307,6 +351,7 @@ def api_temperatures():
 
     # Get GPU temperature from NVML
     gpu_temp = None
+    nvml_error = None
     if NVML_AVAILABLE:
         try:
             pynvml.nvmlInit()
@@ -316,10 +361,21 @@ def api_temperatures():
                 gpu_temp = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
             pynvml.nvmlShutdown()
         except Exception as e:
-            logger.warning(f"Failed to fetch GPU temperature: {e}")
+            nvml_error = str(e)
+            logger.warning(f"Failed to fetch GPU temperature from NVML: {e}")
+
+    # Build detailed source information
+    source_info = []
+    if source and source != "None":
+        source_info.append(f"{source} (temps: {len(temps) if temps else 0})")
+    if nvml_error:
+        source_info.append(f"NVML (error: {nvml_error})")
+    elif gpu_temp is not None:
+        source_info.append("NVML (GPU temp available)")
 
     result = {
         "source": source or "None",
+        "source_details": " | ".join(source_info) if source_info else "No temperature sources available",
         "hardware_monitor_temps": temps if temps else [],
         "nvidia_nvml": {"gpu_temperature_celsius": gpu_temp} if gpu_temp is not None else None,
         "note": "Enable Remote Web Server in OpenHardwareMonitor (port 8085) or LibreHardwareMonitor (port 8086)"
@@ -329,6 +385,7 @@ def api_temperatures():
 
 
 @app.route('/api/drives')
+@rate_limit_decorator
 def api_drives():
     """
     Disk drive specs and details endpoint
@@ -384,6 +441,7 @@ def api_drives():
 
 
 @app.route('/api/network-drives')
+@rate_limit_decorator
 def api_network_drives():
     """
     Connected network drives endpoint
@@ -394,66 +452,103 @@ def api_network_drives():
     try:
         network_drives = []
 
-        # Query HKEY_CURRENT_USER\Network for mapped drives
-        try:
-            key_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\MapNumber"
+        # Use psutil to detect remote drives (more reliable than registry)
+        partitions = psutil.disk_partitions(all=True)
+        for partition in partitions:
+            if 'remote' in partition.opts.lower():
+                try:
+                    usage = psutil.disk_usage(partition.mountpoint)
+                    network_drives.append({
+                        "drive_letter": partition.device.upper(),
+                        "mountpoint": partition.mountpoint,
+                        "unc_path": partition.device,  # Use device as UNC path reference
+                        "status": "connected",
+                        "total_gb": round(usage.total / (1024**3), 2),
+                        "used_gb": round(usage.used / (1024**3), 2),
+                        "free_gb": round(usage.free / (1024**3), 2),
+                        "percent": usage.percent
+                    })
+                except Exception:
+                    # Skip partitions we can't access
+                    network_drives.append({
+                        "drive_letter": partition.device.upper(),
+                        "mountpoint": partition.mountpoint,
+                        "unc_path": partition.device,
+                        "status": "connected",
+                        "error": "Unable to get usage stats"
+                    })
 
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
-                index = 0
-                while True:
-                    try:
-                        drive_letter, remote_path, _ = winreg.EnumValue(key, index)
-                        # Convert drive letter (e.g., "Z:") to drive letter only
-                        drive_num = int(drive_letter[-1]) + 1
-                        network_drives.append({
-                            "drive_letter": f"{chr(65 + drive_num - 1)}:",
-                            "unc_path": remote_path,
-                            "status": "connected"
-                        })
-                        index += 1
-                    except OSError:
-                        break
-
-            # Also check HKEY_CURRENT_USER\Network for drive letters directly
+        # Fallback: Try registry query if psutil found nothing
+        if not network_drives:
             try:
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\MapNumber") as key:
+                key_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\MapNumber"
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
                     index = 0
                     while True:
                         try:
-                            value_name = winreg.EnumValue(key, index)
-                            if value_name[0].startswith("Drive"):
-                                drive_letter = value_name[0][-1] + ":"
-                                remote_path = str(value_name[1])
-                                network_drives.append({
-                                    "drive_letter": drive_letter,
-                                    "unc_path": remote_path,
-                                    "status": "connected"
-                                })
+                            drive_letter, remote_path, _ = winreg.EnumValue(key, index)
+                            # Convert drive letter (e.g., "Z:") to drive letter only
+                            drive_num = int(drive_letter[-1]) + 1
+                            network_drives.append({
+                                "drive_letter": f"{chr(65 + drive_num - 1)}:",
+                                "unc_path": remote_path,
+                                "status": "connected"
+                            })
+                            index += 1
                         except OSError:
                             break
-            except FileNotFoundError:
+            except (FileNotFoundError, OSError):
+                # No mapped drives found in registry either
                 pass
-
-        except FileNotFoundError:
-            # No mapped drives found in registry
-            pass
 
         return {
             "drives": network_drives,
             "count": len(network_drives)
         }
     except Exception as e:
+        logger.error(f"Failed to collect network drive info: {e}")
         return {"error": str(e), "message": "Failed to collect network drive info"}
+
+
+@app.route('/api/all')
+@rate_limit_decorator
+def api_all():
+    """
+    Batch endpoint - returns all PC statistics in a single request
+
+    Returns:
+        dict: Combined PC, GPU, temperatures, drives, and network drives data
+    """
+    try:
+        # Collect all data in parallel using concurrent.futures would be ideal,
+        # but for simplicity we'll collect sequentially (NVML can only be accessed once)
+        pc_data = api_pc()
+        gpu_data = api_gpu()
+        temp_data = api_temperatures()
+        drives_data = api_drives()
+        network_data = api_network_drives()
+
+        return {
+            "timestamp": datetime.datetime.now().isoformat(),
+            "pc": pc_data if not isinstance(pc_data, dict) or "error" not in pc_data else None,
+            "gpu": gpu_data if not isinstance(gpu_data, dict) or "error" not in gpu_data else None,
+            "temperatures": temp_data if not isinstance(temp_data, dict) or "error" not in temp_data else None,
+            "drives": drives_data if not isinstance(drives_data, dict) or "error" not in drives_data else None,
+            "network_drives": network_data if not isinstance(network_data, dict) or "error" not in network_data else None
+        }
+    except Exception as e:
+        logger.error(f"Failed to collect all stats: {e}")
+        return {"error": str(e), "message": "Failed to collect all statistics"}
 
 
 if __name__ == '__main__':
     print("Starting PC Statistics Web Server...")
     print("Visit http://localhost:18082 for the dashboard")
-    app.run(debug=True, host='0.0.0.0', port=18082)
+    app.run(debug=DEBUG_MODE, host='0.0.0.0', port=18082)
 
 
 def main():
     """Entry point for uv run app.py"""
     print("Starting PC Statistics Web Server...")
     print("Visit http://localhost:18082 for the dashboard")
-    app.run(debug=True, host='0.0.0.0', port=18082)
+    app.run(debug=DEBUG_MODE, host='0.0.0.0', port=18082)
