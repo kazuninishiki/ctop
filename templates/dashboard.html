@@ -190,10 +190,12 @@
 </head>
 <body>
     <div class="container">
-        <h1>📊 PC Statistics Dashboard</h1>
-        <p class="subtitle">Real-time system monitoring via ctop</p>
-
-        <button id="refreshBtn" class="refresh-btn">🔄 Refresh Data (Manual for Network Drives)</button>
+        <!-- <h1>📊 PC Statistics Dashboard</h1> -->
+        <!-- System Uptime Display -->
+        <div id="uptimeDisplay" style="text-align: center; margin: 20px 0; padding: 15px; background-color: #0F172B; border-radius: 8px;">
+            <span style="color: #8b949a;">⏱️ System Uptime: </span>
+            <span id="uptimeValue" style="font-size: 1.5rem; color: #FFB450;">Loading...</span>
+        </div>
 
         <div class="stats-grid">
             <!-- PC Stats Card -->
@@ -235,18 +237,6 @@
                     <div class="loading">Loading...</div>
                 </div>
             </div>
-
-            <!-- Uptime Card -->
-            <div class="card" id="uptimeCard">
-                <h2 class="card-title">⏱️ System Uptime</h2>
-                <div id="uptimeContent" style="text-align: center; padding: 20px;">
-                    <div class="loading">Loading...</div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Additional row for more cards if needed -->
-        <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));">
         </div>
     </div>
 
@@ -657,21 +647,17 @@
                     data.partitions.forEach(partition => {
                         // Check if this is a remote/network drive
                         const isRemote = partition.opts.includes('remote');
-                        
+
                         const row = `
-                            <div class="stat-row">
-                                <span class="stat-label">${partition.device}</span>
-                                <span class="stat-value">${partition.mountpoint}</span>
+                            <div class="stat-row" style="display: flex; align-items: center; gap: 10px;">
+                                <span class="stat-label" style="min-width: 60px;">${partition.device}</span>
+                                <div class="progress-bar" style="flex: 1; margin-top: 0;">
+                                    <div class="progress-fill" style="width: ${partition.percent}%"></div>
+                                </div>
                             </div>
-                            <div class="progress-bar" style="margin-top: 5px;">
-                                <div class="progress-fill" style="width: ${partition.percent}%"></div>
-                            </div>
-                            <div class="stat-row">
-                                <span class="stat-label">${partition.percent}% Used</span>
-                            </div>
-                            <div class="stat-row">
-                                <span class="stat-label">Free</span>
-                                <span class="stat-value">${partition.free_gb} GB</span>
+                            <div class="stat-row" style="margin-left: 70px; font-size: 0.9rem;">
+                                <span>${partition.percent}% Used</span>
+                                <span style="margin-left: auto; color: #FFB450;">${partition.free_gb} GB free</span>
                             </div>
                         `;
 
@@ -688,11 +674,11 @@
 
                 // Show local drives
                 document.getElementById('localDrivesContent').innerHTML = html || '<div class="loading">No local drives found</div>';
-                
+
                 // Show network drives (or placeholder if none)
                 const networkContent = networkDrivesHtml || '<div class="loading">No network drives found</div>';
                 document.getElementById('networkDrivesContent').innerHTML = networkContent;
-                
+
                 // Don't hide the card - always show it, even if empty
                 document.getElementById('networkDriveCard').style.display = 'block';
             } catch (error) {
@@ -701,16 +687,21 @@
             }
         }
 
-        // Fetch Uptime
+        // Fetch Uptime - updates static display at top of page
         async function fetchUptime() {
             try {
                 const response = await fetch('/api/pc');
                 const data = await response.json();
 
+                if (data.error) {
+                    document.getElementById('uptimeValue').textContent = 'Unable to load';
+                    return;
+                }
+
                 const uptimeText = formatDuration(data.uptime_seconds);
-                document.getElementById('uptimeContent').innerHTML = `<div style="font-size: 1.5rem; color: #FFB450;">${uptimeText}</div>`;
+                document.getElementById('uptimeValue').textContent = uptimeText;
             } catch (error) {
-                document.getElementById('uptimeContent').innerHTML = `<div class="loading">Loading...</div>`;
+                document.getElementById('uptimeValue').textContent = 'Loading...';
             }
         }
 
@@ -734,22 +725,11 @@
                 fetchLocalDriveStats();
             }, REFRESH_CONFIG.staggerDelays.localDrives);
             
-            // Uptime
-            setTimeout(() => {
-                fetchUptime();
-            }, REFRESH_CONFIG.staggerDelays.pc + 500);
+            // Uptime - loads immediately with PC stats
+            fetchUptime();
 
             // No need for manual refresh loop - PC and GPU have their own timers
         }
-
-        // Manual refresh button - updates ALL data including drives
-        document.getElementById('refreshBtn').addEventListener('click', () => {
-            fetchPCStats();
-            fetchGPUStats();
-            fetchTempStats();  // Update temps on manual click
-            fetchLocalDriveStats();  // Update both local and network drives on manual click
-            fetchUptime();
-        });
 
         // Cleanup timers on page unload to prevent memory leaks
         window.addEventListener('beforeunload', function() {
