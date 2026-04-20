@@ -118,6 +118,10 @@
             margin-bottom: 15px;
         }
 
+        #gpuContent > .gpu-item:first-child {
+            padding-top: 5px;
+        }
+
         .gpu-name {
             font-size: 1.1rem;
             color: #FFB450;
@@ -246,11 +250,6 @@
         .card.drag-over {
             border: 2px dashed #FFB450;
             transform: scale(1.02);
-        }
-
-        /* Consistent top padding for card content (excluding header) */
-        .card > div:nth-child(2) {
-            padding-top: 8px;
         }
     </style>
 </head>
