@@ -674,7 +674,7 @@
                             html += `
                                 <div class="stat-row">
                                     <span class="stat-label">${temp.name}</span>
-                                    <span class="stat-value" style="color: #FFB450;">${temp.value}</span>
+                                    <span class="stat-value" style="color: #FFB450;">${Number(temp.value).toFixed(1)}°C</span>
                                 </div>
                             `;
                         });
@@ -688,7 +688,7 @@
                 } else if (data.hardware_monitor_temps.length > 0) {
                     const gpuCore = data.hardware_monitor_temps.find(t => t.name === 'GPU Core');
                     if (gpuCore) {
-                        gpuTempValue = gpuCore.value;
+                        gpuTempValue = `${Number(gpuCore.value).toFixed(1)}°C`;
                     }
                 }
 

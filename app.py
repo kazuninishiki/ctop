@@ -6,7 +6,7 @@ Serves real-time PC statistics including:
 - GPU specs (NVIDIA via NVML/pynvml)
 - Drive specs (disk usage, partitions)
 - Network drives (mapped drives on Windows)
-- CPU temperature (via OpenHardwareMonitor)
+- CPU/GPU temperatures (via LibreHardwareMonitor)
 
 Dependencies: flask, psutil, pynvml, requests
 """
@@ -65,11 +65,12 @@ TEMPERATURE_CACHE_TTL = config.getint('cache', 'temperature_ttl', fallback=10)
 DEBUG_MODE = config.getboolean('server', 'debug_mode', fallback=False)
 RATE_LIMIT = config.getint('server', 'rate_limit', fallback=0)
 
-# OpenHardwareMonitor/LibreHardwareMonitor URLs
-OHM_URL = "http://localhost:8085/data.json"
-LHM_URL = "http://localhost:8086/data.json"
+# LibreHardwareMonitor URL (configurable via config.ini)
+LHM_PORT = config.getint('monitoring', 'lhm_port', fallback=8085)
+LHM_URL = f"http://localhost:{LHM_PORT}/data.json"
 
-# Temp cache for temperature data (stores raw sensor list)
+
+# Temp cache for temperature data (stores raw sensor list with unit stripped)
 temperature_cache = None
 temperature_cache_time = 0
 
@@ -111,7 +112,7 @@ app = Flask(__name__)
 
 
 def walk_tree(node, results=None):
-    """Recursively walk OHM JSON tree to find sensor nodes"""
+    """Recursively walk LHM JSON tree to find sensor nodes"""
     if results is None:
         results = []
     if isinstance(node, dict):
@@ -126,7 +127,8 @@ def walk_tree(node, results=None):
 
 
 def get_cached_temperatures():
-    """Get cached temperature data or fetch fresh data if expired"""
+    """Get cached temperature data or fetch fresh data if expired.
+    Returns all sensor temps with original LHM names, value as float."""
     global temperature_cache, temperature_cache_time
 
     current_time = datetime.datetime.now().timestamp()
@@ -136,32 +138,7 @@ def get_cached_temperatures():
         logger.debug("Using cached temperature data")
         return temperature_cache, "cached"
 
-    # Cache expired or fresh start - fetch new data
-    try:
-        r = requests.get(OHM_URL, timeout=HTTP_TIMEOUT)
-        if r.status_code == 200:
-            data = r.json()
-            all_nodes = walk_tree(data)
-
-            temps = []
-            for node in all_nodes:
-                value_str = str(node.get('Value', ''))
-                # Match both °C and □C (encoding issue with some sensors)
-                if '°C' in value_str or '□C' in value_str:
-                    temps.append({
-                        'name': node['Text'],
-                        'value': node['Value']
-                    })
-
-            temperature_cache = temps
-            temperature_cache_time = current_time
-
-            logger.debug(f"Cached {len(temps)} temperature sensors")
-            return temps, "OpenHardwareMonitor/LibreHardwareMonitor"
-    except Exception as e:
-        logger.warning(f"Failed to fetch OHM temperatures: {e}")
-
-    # Fallback to LHM if OHM fails
+    # Cache expired or fresh start - fetch from LHM only
     try:
         r = requests.get(LHM_URL, timeout=HTTP_TIMEOUT)
         if r.status_code == 200:
@@ -171,11 +148,19 @@ def get_cached_temperatures():
             temps = []
             for node in all_nodes:
                 value_str = str(node.get('Value', ''))
-                if '°C' in value_str or '□C' in value_str:
-                    temps.append({
-                        'name': node['Text'],
-                        'value': node['Value']
-                    })
+                # Match both °C and □C (encoding issue with some sensors)
+                if '°C' not in value_str and '□C' not in value_str:
+                    continue
+                # Strip unit suffix, convert to float for template formatting
+                clean_val = value_str.replace('°C', '').replace('□C', '')
+                try:
+                    float_val = float(clean_val)
+                except ValueError:
+                    continue
+                temps.append({
+                    'name': node['Text'],  # Keep original LHM name intact
+                    'value': float_val
+                })
 
             temperature_cache = temps
             temperature_cache_time = current_time
@@ -188,16 +173,85 @@ def get_cached_temperatures():
     return None, None
 
 
-def get_ohm_temperatures():
-    """Get temperatures from OpenHardwareMonitor or LibreHardwareMonitor"""
-    return get_cached_temperatures()
+def is_kindle_browser():
+    """Detect Kindle browser by User-Agent string"""
+    ua = request.headers.get('User-Agent', '').lower()
+    return 'kindle' in ua or 'silk' in ua
 
 
 @app.route('/')
 @rate_limit_decorator
 def index():
-    """Render the HTML dashboard"""
+    """Render the HTML dashboard. Auto-redirect to /kindle if Kindle detected."""
+    if is_kindle_browser():
+        return render_template('kindle_dashboard.html', **_build_kindle_data())
     return render_template('dashboard.html')
+
+
+@app.route('/kindle')
+@rate_limit_decorator
+def kindle():
+    """Kindle-optimized dashboard (B&W e-ink, monospace, compact)"""
+    if not is_kindle_browser():
+        # Still serve it to non-Kindle browsers — user may want preview
+        pass
+    return render_template('kindle_dashboard.html', **_build_kindle_data())
+
+
+def _build_kindle_data():
+    """Build all data dicts needed by kindle template"""
+    import time as _time
+    timestamp = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    base = 'http://localhost:18082'
+
+    # PC data
+    try:
+        pc_resp = requests.get(base + '/api/pc', timeout=HTTP_TIMEOUT)
+        pc_data = pc_resp.json() if pc_resp.status_code == 200 else {}
+        pc_ok = True
+    except Exception:
+        pc_data, pc_ok = {}, False
+
+    # GPU data
+    try:
+        gpu_resp = requests.get(base + '/api/gpu', timeout=HTTP_TIMEOUT)
+        gpu_raw = gpu_resp.json() if gpu_resp.status_code == 200 else {}
+        gpu_ok = True
+    except Exception:
+        gpu_raw, gpu_ok = {}, False
+
+    # Temperature data
+    try:
+        temp_resp = requests.get(base + '/api/temperatures', timeout=HTTP_TIMEOUT)
+        temp_raw = temp_resp.json() if temp_resp.status_code == 200 else {}
+        temp_ok = True
+    except Exception:
+        temp_raw, temp_ok = {}, False
+
+    # Drive data
+    try:
+        dr_resp = requests.get(base + '/api/drives', timeout=HTTP_TIMEOUT)
+        dr_data = dr_resp.json() if dr_resp.status_code == 200 else {}
+        dr_ok = True
+    except Exception:
+        dr_data, dr_ok = {}, False
+
+    # Network drive data
+    try:
+        net_resp = requests.get(base + '/api/network-drives', timeout=HTTP_TIMEOUT)
+        net_data = net_resp.json() if net_resp.status_code == 200 else {}
+        net_ok = True
+    except Exception:
+        net_data, net_ok = {}, False
+
+    return {
+        'pc_data': pc_data, 'gpu_raw': gpu_raw, 'temp_raw': temp_raw,
+        'dr_data': dr_data, 'net_data': net_data,
+        'pc_ok': pc_ok, 'gpu_ok': gpu_ok, 'temp_ok': temp_ok,
+        'dr_ok': dr_ok, 'net_ok': net_ok,
+        'timestamp': timestamp,
+        'refresh_url': '/kindle?r=' + str(int(_time.time())),
+    }
 
 
 @app.route('/api/pc')
@@ -344,10 +398,10 @@ def api_temperatures():
     CPU and GPU temperatures endpoint
 
     Returns:
-        dict: All available temperatures from OHM, LHM, and NVML
+        dict: All available temperatures from LHM and NVML
     """
-    # Get temperatures from OpenHardwareMonitor or LibreHardwareMonitor (with caching)
-    temps, source = get_ohm_temperatures()
+    # Get temperatures from LibreHardwareMonitor (with caching)
+    temps, source = get_cached_temperatures()
 
     # Get GPU temperature from NVML
     gpu_temp = None
@@ -378,7 +432,7 @@ def api_temperatures():
         "source_details": " | ".join(source_info) if source_info else "No temperature sources available",
         "hardware_monitor_temps": temps if temps else [],
         "nvidia_nvml": {"gpu_temperature_celsius": gpu_temp} if gpu_temp is not None else None,
-        "note": "Enable Remote Web Server in OpenHardwareMonitor (port 8085) or LibreHardwareMonitor (port 8086)"
+        "note": "Enable Remote Web Server in LibreHardwareMonitor (port 8085)"
     }
 
     return result

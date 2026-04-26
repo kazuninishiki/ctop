@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PC Status - Kindle</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box }
+body { font-family:'Courier New',monospace; background:#FFF; color:#000; max-width:760px; margin:0 auto; padding:12px }
+h1 { font-size:1.8rem; text-align:center; border-bottom:3px solid #000; padding-bottom:6px; margin-bottom:4px }
+.sub { text-align:center; color:#555; font-size:.9rem; margin-bottom:20px }
+table { width:100%; border-collapse:collapse; margin-bottom:18px }
+th { background:#BDBDBD; color:#000; padding:7px 6px; text-align:left; font-weight:bold; border:1px solid #999 }
+td { padding:6px 6px; border:1px solid #999 }
+.lc { width:45%; white-space:nowrap; font-weight:bold }
+</style>
+</head>
+<body>
+
+<h1>PC Status</h1>
+<p class="sub">Updated: {{ timestamp }}</p>
+
+<!-- SYSTEM -->
+<table>
+<tr><th colspan="2">System</th></tr>
+{% if pc_ok %}
+  {% set o = pc_data.os or {} %}
+  <tr><td class="lc">Host</td><td>{{ o.get('system','?') }} - {{ o.get('hostname','?') }}</td></tr>
+  <tr><td>OS</td><td>{{ o.get('release','N/A') }}</td></tr>
+{% else %}
+  <tr><td colspan="2" style="background:#FFCCCC;color:#800;font-weight:bold">System data unavailable</td></tr>
+{% endif %}
+
+{% if pc_ok and pc_data.cpu is mapping %}
+  {% set cpu = pc_data.cpu %}
+  <tr><td class="lc">CPU Cores</td><td>{{ cpu.get('physical_cores','?') }}P / {{ cpu.get('logical_cores','?') }}L</td></tr>
+  <tr><td>CPU Load</td><td>{% set p = cpu.get('percent') %}{{ "%.1f"|format(p) if p is not none else '?' }}%</td></tr>
+{% endif %}
+
+{% if pc_ok and pc_data.frequency_mhz is mapping %}
+  <tr><td class="lc">CPU Freq</td><td>{{ "%.0f"|format(pc_data.frequency_mhz.get('current',0)) }} MHz</td></tr>
+{% endif %}
+
+{% if pc_ok and pc_data.memory is mapping %}
+  {% set mem = pc_data.memory %}
+  <tr><td class="lc">RAM Total</td><td>{{ "%.1f"|format(mem.get('total_gb',0)) }} GB</td></tr>
+  <tr><td>RAM Used</td><td>{{ "%.1f"|format(mem.get('used_gb',0)) }} GB ({{ mem.get('percent','?') }}%)</td></tr>
+  <tr><td>RAM Free</td><td>{{ "%.1f"|format((mem.get('total_gb',0) - mem.get('used_gb',0))) }} GB</td></tr>
+{% endif %}
+
+{% if pc_ok and pc_data.uptime_seconds is not none %}
+  {% set secs = pc_data.uptime_seconds|int %}
+  <tr><td class="lc">Uptime</td><td>{{ "%d days, %02d:%02d:%02d"|format(secs // 86400, (secs % 86400) // 3600, (secs % 3600) // 60, secs % 60) }}</td></tr>
+{% endif %}
+</table>
+
+<hr style="border:none;border-top:2px solid #CCC;margin:14px 0" />
+
+<!-- GPU -->
+<table>
+<tr><th colspan="2">GPU</th></tr>
+{% if gpu_ok and gpu_raw.gpus %}
+  {% for g in gpu_raw.gpus %}
+  <tr><td class="lc">{{ 'GPU' + loop.index|string }}</td><td>{{ g.get('name','?') }}</td></tr>
+  {% set gm = (g.memory if g else None) or {} %}
+  <tr><td class="lc">Memory</td><td>{{ "%.1f"|format(gm.get('used_mb',0)/1024) }} / {{ "%.1f"|format(gm.get('total_mb',0)/1024) }} GB VRAM</td></tr>
+  <tr><td class="lc">Load</td><td>{% set ug = (g.utilization.gpu if g and g.utilization else None) %}{{ "%d"|format(ug|default(0)) }}%</td></tr>
+  {% set tv = ((g.temperature.gpu if g and g.temperature else None)) or '' %}
+  <tr><td class="lc">Temp</td><td>{{ "%.1f"|format(tv) + ' C' if tv is not none and tv != 0 else '-' }}</td></tr>
+  {% endfor %}
+{% elif gpu_ok %}
+  <tr><td colspan="2">No GPUs detected</td></tr>
+{% else %}
+  <tr><td colspan="2" style="color:#800">GPU data unavailable — check nvidia-ml-py is installed</td></tr>
+{% endif %}
+</table>
+
+<hr style="border:none;border-top:2px solid #CCC;margin:14px 0" />
+
+<!-- TEMPERATURES: CPU + GPU only -->
+<table>
+<tr><th colspan="2">Temperatures</th></tr>
+{% if temp_ok %}
+  {% for t in (temp_raw.hardware_monitor_temps or [])[:2] %}
+  <tr><td class="lc">{{ t.name }}</td><td>{{ "%.1f"|format(t.value) }} C</td></tr>
+  {% endfor %}
+
+  {% set nv = (temp_raw.nvidia_nvml if temp_raw.get('nvidia_nvml') else None) or {} %}
+  {% set nv_val = nv.get('gpu_temperature_celsius') if nv and nv is mapping else None %}
+  {% if nv_val is not none and nv_val > 0 %}
+  <tr><td class="lc" style="color:#800">GPU (NVML)</td><td>{{ "%.1f"|format(nv_val) }} C</td></tr>
+  {% endif %}
+
+{% elif temp_raw is not none and temp_raw is mapping %}
+  <tr><td colspan="2" style="background:#FFCCCC;color:#800">Temperature: data available but sensor reading failed — check LibreHardwareMonitor is running with Remote Web Server enabled</td></tr>
+{% else %}
+  <tr><td colspan="2" style="color:#999">No temperature data</td></tr>
+{% endif %}
+</table>
+
+<hr style="border:none;border-top:2px solid #CCC;margin:14px 0" />
+
+<!-- LOCAL DRIVES -->
+<table>
+<tr><th colspan="2">Local Drives</th></tr>
+{% if dr_ok and (dr_data.partitions or []) %}
+  {% for d in dr_data.partitions[:15] %}
+  <tr><td class="lc">{{ d.mountpoint|default(d.device|default('?')) }}</td><td>{{ "%.1f"|format(d.get('used_gb',0)) }} / {{ "%.1f"|format(d.get('total_gb',0)) }} GB ({{ "%d"|format(d.get('percent',0)) }}%)</td></tr>
+  {% endfor %}
+{% elif dr_ok and not dr_data.partitions %}
+  <tr><td colspan="2" style="color:#999">No local drives found</td></tr>
+{% else %}
+  <tr><td colspan="2">Drive data unavailable</td></tr>
+{% endif %}
+</table>
+
+<!-- NETWORK DRIVES -->
+{% if net_ok and (net_data.drives or []) %}
+<hr style="border:none;border-top:2px solid #CCC;margin:14px 0" />
+<table>
+<tr><th colspan="2">Network Drives</th></tr>
+{% for n in net_data.drives[:10] %}
+<tr><td class="lc">{{ n.get('drive_letter','?') }}</td><td>{{ "%.1f"|format(n.get('free_gb',0)) }} GB free ({{ "%d"|format(n.get('percent',0)) }}%)</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+
+<br />
+<a href="{{ refresh_url }}" style="display:block;text-align:center;padding:10px 30px;border:2px solid #000;background:#FFF;color:#000;text-decoration:none;font-weight:bold">[ Refresh ]</a>
+<p class="sub" style="margin-top:16px">[ <a href="/" style="color:#555">Normal Mode</a> ]</p>
+
+</body>
+</html>
