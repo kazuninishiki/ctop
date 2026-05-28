@@ -14,6 +14,7 @@ Dependencies: flask, psutil, pynvml, requests
 import configparser
 import datetime
 import logging
+import os
 import platform
 import socket
 import threading
@@ -70,7 +71,6 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler("app.log", encoding="utf-8"),
         logging.StreamHandler(),
     ],
 )
@@ -91,7 +91,14 @@ TEMPERATURE_CACHE_TTL = config.getint("cache", "temperature_ttl", fallback=10)
 
 # Server configuration from config.ini
 DEBUG_MODE = config.getboolean("server", "debug_mode", fallback=False)
-RATE_LIMIT = config.getint("server", "rate_limit", fallback=0)
+# Security: Never allow debug mode in production regardless of config file
+if DEBUG_MODE and not os.environ.get("CTOP_ALLOW_DEBUG"):
+    logger.warning(
+        "Debug mode requested via config but security policy disables it. "
+        "Set CTOP_ALLOW_DEBUG=1 env var to override."
+    )
+    DEBUG_MODE = False
+RATE_LIMIT = max(config.getint("server", "rate_limit", fallback=0), 60)
 SERVER_PORT = config.getint("server", "port", fallback=18082)
 
 # LibreHardwareMonitor URL (configurable via config.ini)
@@ -643,6 +650,18 @@ def api_all():
 def health_check():
     """Health check endpoint for load balancers and monitoring."""
     return {"status": "ok", "timestamp": datetime.datetime.now().isoformat()}
+
+
+@app.after_request
+def set_security_headers(response):
+    """Add security headers to every HTTP response."""
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 
 def main():

@@ -5,7 +5,7 @@ a = Analysis(
     ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('templates', 'templates'), ('config.ini', '.')],
+    datas=[('O:\\workspace\\ctop\\templates', 'templates'), ('O:\\workspace\\ctop\\config.ini', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

@@ -63,7 +63,7 @@ def build_with_pyinstaller(templates_src=None, config_src=None):
     # Use python executable directly for better compatibility
     py_executable = sys.executable
 
-    # Build command - Windows uses semicolon as path separator in --add-data
+    # Build command - PyInstaller 6.x uses colon separator
     cmd = [
         py_executable,
         "-m",
@@ -71,8 +71,8 @@ def build_with_pyinstaller(templates_src=None, config_src=None):
         "--onefile",  # Single executable file
         "--windowed",  # No console window
         "--name=ctop",  # Executable name
-        f'--add-data="{templates_src};templates"',  # Copy templates folder
-        f'--add-data="{config_src};."',  # Copy config file
+        f'--add-data={templates_src}:templates',  # Copy templates folder
+        f'--add-data={config_src}:.',  # Copy config file
         "--clean",  # Clean build cache
         "--distpath",
         str(DIST_DIR),  # Output directory

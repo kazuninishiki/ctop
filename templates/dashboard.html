@@ -325,10 +325,25 @@
         const gpuTimers = new Map();
         const pcTimers = new Map();
 
+        // Safe element creation helper — prevents XSS by using textContent for all data
+        function el(tag, attrs, ...children) {
+            const e = document.createElement(tag);
+            if (attrs) Object.entries(attrs).forEach(([k, v]) => {
+                if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+                else if (k === 'className') e.className = v;
+                else if (v != null) e.setAttribute(k, v);
+            });
+            children.forEach(c => {
+                if (c == null) return;
+                if (typeof c === 'string' || typeof c === 'number') e.appendChild(document.createTextNode(String(c)));
+                else if (c instanceof Node) e.appendChild(c);
+            });
+            return e;
+        }
+
         // Configuration - can be overridden via query params or localStorage
         const REFRESH_CONFIG = {
             interval: 2000,           // Base refresh interval (ms)
-            useBatchEndpoint: false,  // Use /api/all endpoint instead of individual endpoints
             staggerDelays: {          // Stagger delays for each card (ms)
                 pc: 0,
                 gpu: 500,
@@ -391,12 +406,12 @@
             const hours = Math.floor((seconds % 86400) / 3600);
             const minutes = Math.floor((seconds % 3600) / 60);
 
-            let result = '';
-            if (days > 0) result += `${days} day${days > 1 ? 's' : ''}, `;
-            if (hours > 0) result += `${hours} hour${hours > 1 ? 's' : ''}, `;
-            if (minutes > 0) result += `${minutes} minute${minutes > 1 ? 's' : ''}`;
+            let result = [];
+            if (days > 0) result.push(`${days} day${days > 1 ? 's' : ''}`);
+            if (hours > 0) result.push(`${hours} hour${hours > 1 ? 's' : ''}`);
+            if (minutes > 0) result.push(`${minutes} minute${minutes > 1 ? 's' : ''}`);
 
-            return result || 'Less than a minute';
+            return result.join(', ') || 'Less than a minute';
         }
 
         // Draw gauge canvas for CPU/GPU cycles
@@ -467,7 +482,14 @@
                 const data = await response.json();
 
                 if (data.error) {
-                    document.getElementById('pcContent').innerHTML = `<div class="error">Error: ${data.message}</div>`;
+                    const pcContent = document.getElementById('pcContent');
+                    pcContent.innerHTML = '';
+                    const errDiv = el('div', { className: 'error' });
+                    const errText = el('span', {}, 'Error: ');
+                    const errMsg = el('span', {}, data.message);
+                    errDiv.appendChild(errText);
+                    errDiv.appendChild(errMsg);
+                    pcContent.appendChild(errDiv);
                     return;
                 }
 
@@ -476,36 +498,43 @@
 
                 if (!cpuGaugeExists && initialLoad) {
                     // Initial load - build the DOM structure with gauges
-                    let html = `
-                        <div class="stat-row">
-                            <span class="stat-label">Memory Total</span>
-                            <span class="stat-value">${formatBytes(data.memory.total_gb * (1024**3))}</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Memory Used</span>
-                            <span class="stat-value" style="color: #FFB450;">${formatBytes(data.memory.used_gb * (1024**3))}</span>
-                        </div>
-                        <div class="stat-row">
-                            <span class="stat-label">Memory Available</span>
-                            <span class="stat-value">${formatBytes(data.memory.available_gb * (1024**3))}</span>
-                        </div>
-                        <hr style="border: 0; border-top: 1px solid #394666;">
-                        <div class="card-title" style="margin-bottom: 15px;">Live Usage</div>
-                        <div class="gauge-container">
-                            <div class="gauge-wrapper">
-                                <canvas id="cpu-gauge" width="120" height="80"></canvas>
-                                <span class="gauge-label">CPU</span>
-                                <span class="gauge-value" id="cpu-val">${data.cpu.percent}%</span>
-                            </div>
-                            <div class="gauge-wrapper">
-                                <canvas id="mem-gauge" width="120" height="80"></canvas>
-                                <span class="gauge-label">Memory</span>
-                                <span class="gauge-value" id="mem-val">${data.memory.percent}%</span>
-                            </div>
-                        </div>
-                    `;
+                    const pcContent = document.getElementById('pcContent');
+                    pcContent.innerHTML = '';
 
-                    document.getElementById('pcContent').innerHTML = html;
+                    const memTotalRow = el('div', { className: 'stat-row' },
+                        el('span', { className: 'stat-label' }, 'Memory Total'),
+                        el('span', { className: 'stat-value' }, formatBytes(data.memory.total_gb * (1024**3)))
+                    );
+                    const memUsedRow = el('div', { className: 'stat-row' },
+                        el('span', { className: 'stat-label' }, 'Memory Used'),
+                        el('span', { className: 'stat-value', style: { color: '#FFB450' } }, formatBytes(data.memory.used_gb * (1024**3)))
+                    );
+                    const memAvailRow = el('div', { className: 'stat-row' },
+                        el('span', { className: 'stat-label' }, 'Memory Available'),
+                        el('span', { className: 'stat-value' }, formatBytes(data.memory.available_gb * (1024**3)))
+                    );
+                    const hr = el('hr', { style: { border: '0', borderTop: '1px solid #394666' } });
+                    const liveTitle = el('div', { className: 'card-title', style: { marginBottom: '15px' } }, 'Live Usage');
+
+                    const cpuGaugeWrapper = el('div', { className: 'gauge-wrapper' },
+                        el('canvas', { id: 'cpu-gauge', width: '120', height: '80' }),
+                        el('span', { className: 'gauge-label' }, 'CPU'),
+                        el('span', { id: 'cpu-val', className: 'gauge-value' }, `${data.cpu.percent}%`)
+                    );
+                    const memGaugeWrapper = el('div', { className: 'gauge-wrapper' },
+                        el('canvas', { id: 'mem-gauge', width: '120', height: '80' }),
+                        el('span', { className: 'gauge-label' }, 'Memory'),
+                        el('span', { id: 'mem-val', className: 'gauge-value' }, `${data.memory.percent}%`)
+                    );
+
+                    const gaugeContainer = el('div', { className: 'gauge-container' }, cpuGaugeWrapper, memGaugeWrapper);
+
+                    pcContent.appendChild(memTotalRow);
+                    pcContent.appendChild(memUsedRow);
+                    pcContent.appendChild(memAvailRow);
+                    pcContent.appendChild(hr);
+                    pcContent.appendChild(liveTitle);
+                    pcContent.appendChild(gaugeContainer);
 
                     // Draw gauges after content is inserted
                     setTimeout(() => {
@@ -534,7 +563,9 @@
 
                 pcTimers.set('pc', timerId);
             } catch (error) {
-                document.getElementById('pcContent').innerHTML = `<div class="error">Error fetching PC stats</div>`;
+                const pcContent = document.getElementById('pcContent');
+                pcContent.innerHTML = '';
+                pcContent.appendChild(el('div', { className: 'error' }, 'Error fetching PC stats'));
             }
         }
 
@@ -564,47 +595,55 @@
                 
                 if (!firstGpuGaugeExists) {
                     // Initial load - build the DOM structure with gauges
-                    let html = '';
-                    data.gpus.forEach((gpu, index) => {
-                        html += `
-                            <div class="gpu-item">
-                                <div class="gpu-name">${gpu.name}</div>
-                                <div class="stat-row">
-                                    <span class="stat-label">Memory Total</span>
-                                    <span class="stat-value">${gpu.memory.total_mb} MB</span>
-                                </div>
-                                <div class="stat-row">
-                                    <span class="stat-label">Memory Free</span>
-                                    <span class="stat-value" style="color: #FFB450;">${gpu.memory.free_mb} MB</span>
-                                </div>
-                                <div class="stat-row">
-                                    <span class="stat-label">Memory Used</span>
-                                    <span class="stat-value">${gpu.memory.used_mb} MB</span>
-                                </div>
-                                ${gpu.power.watts ? `
-                                <div class="stat-row">
-                                    <span class="stat-label">Power Usage</span>
-                                    <span class="stat-value">${gpu.power.watts} W</span>
-                                </div>` : ''}
-                                <hr style="border: 0; border-top: 1px solid #394666;">
-                                <div class="card-title" style="margin-bottom: 10px;">GPU Usage (Live)</div>
-                                <div class="gauge-container">
-                                    <div class="gauge-wrapper">
-                                        <canvas id="gpu-gpu-${index}" width="120" height="80"></canvas>
-                                        <span class="gauge-label">GPU</span>
-                                        <span class="gauge-value" id="gpu-gpu-val-${index}">${gpu.utilization.gpu}%</span>
-                                    </div>
-                                    <div class="gauge-wrapper">
-                                        <canvas id="gpu-mem-${index}" width="120" height="80"></canvas>
-                                        <span class="gauge-label">Memory</span>
-                                        <span class="gauge-value" id="gpu-mem-val-${index}">${Math.round((gpu.memory.used_mb / gpu.memory.total_mb) * 100)}%</span>
-                                    </div>
-                                </div>
-                            </div>
-                        `;
-                    });
+                    const gpuContent = document.getElementById('gpuContent');
+                    gpuContent.innerHTML = '';
 
-                    document.getElementById('gpuContent').innerHTML = html;
+                    data.gpus.forEach((gpu, index) => {
+                        const gpuItem = el('div', { className: 'gpu-item' });
+
+                        gpuItem.appendChild(el('div', { className: 'gpu-name' }, gpu.name));
+
+                        gpuItem.appendChild(el('div', { className: 'stat-row' },
+                            el('span', { className: 'stat-label' }, 'Memory Total'),
+                            el('span', { className: 'stat-value' }, `${gpu.memory.total_mb} MB`)
+                        ));
+                        gpuItem.appendChild(el('div', { className: 'stat-row' },
+                            el('span', { className: 'stat-label' }, 'Memory Free'),
+                            el('span', { className: 'stat-value', style: { color: '#FFB450' } }, `${gpu.memory.free_mb} MB`)
+                        ));
+                        gpuItem.appendChild(el('div', { className: 'stat-row' },
+                            el('span', { className: 'stat-label' }, 'Memory Used'),
+                            el('span', { className: 'stat-value' }, `${gpu.memory.used_mb} MB`)
+                        ));
+
+                        if (gpu.power.watts) {
+                            gpuItem.appendChild(el('div', { className: 'stat-row' },
+                                el('span', { className: 'stat-label' }, 'Power Usage'),
+                                el('span', { className: 'stat-value' }, `${gpu.power.watts} W`)
+                            ));
+                        }
+
+                        gpuItem.appendChild(el('hr', { style: { border: '0', borderTop: '1px solid #394666' } }));
+                        gpuItem.appendChild(el('div', { className: 'card-title', style: { marginBottom: '10px' } }, 'GPU Usage (Live)'));
+
+                        const memUsagePercent = gpu.memory.total_mb > 0
+                            ? Math.round((gpu.memory.used_mb / gpu.memory.total_mb) * 100)
+                            : 0;
+
+                        const gpuGaugeWrapper = el('div', { className: 'gauge-wrapper' },
+                            el('canvas', { id: `gpu-gpu-${index}`, width: '120', height: '80' }),
+                            el('span', { className: 'gauge-label' }, 'GPU'),
+                            el('span', { id: `gpu-gpu-val-${index}`, className: 'gauge-value' }, `${gpu.utilization.gpu}%`)
+                        );
+                        const memGaugeWrapper = el('div', { className: 'gauge-wrapper' },
+                            el('canvas', { id: `gpu-mem-${index}`, width: '120', height: '80' }),
+                            el('span', { className: 'gauge-label' }, 'Memory'),
+                            el('span', { id: `gpu-mem-val-${index}`, className: 'gauge-value' }, `${memUsagePercent}%`)
+                        );
+
+                        gpuItem.appendChild(el('div', { className: 'gauge-container' }, gpuGaugeWrapper, memGaugeWrapper));
+                        gpuContent.appendChild(gpuItem);
+                    });
 
                     // Draw gauges after content is inserted
                     setTimeout(() => {
@@ -656,27 +695,26 @@
                 const response = await fetch('/api/temperatures');
                 const data = await response.json();
 
-                let html = '';
+                const tempContent = document.getElementById('tempContent');
+                tempContent.innerHTML = '';
 
                 // Show CPU temps (most relevant ones)
                 if (data.hardware_monitor_temps.length > 0) {
-                    const cpuTemps = data.hardware_monitor_temps.filter(t => 
-                        t.name.includes('CPU Core') || 
-                        t.name.includes('Core (Tctl/Tdie)') || 
-                        t.name.includes('CCD1') || 
+                    const cpuTemps = data.hardware_monitor_temps.filter(t =>
+                        t.name.includes('CPU Core') ||
+                        t.name.includes('Core (Tctl/Tdie)') ||
+                        t.name.includes('CCD1') ||
                         t.name.includes('System') ||
                         t.name === 'VRM MOS'
                     );
 
                     if (cpuTemps.length > 0) {
-                        html += '<div class="card-title" style="margin-bottom: 10px;">CPU Temperatures</div>';
+                        tempContent.appendChild(el('div', { className: 'card-title', style: { marginBottom: '10px' } }, 'CPU Temperatures'));
                         cpuTemps.forEach(temp => {
-                            html += `
-                                <div class="stat-row">
-                                    <span class="stat-label">${temp.name}</span>
-                                    <span class="stat-value" style="color: #FFB450;">${Number(temp.value).toFixed(1)}°C</span>
-                                </div>
-                            `;
+                            tempContent.appendChild(el('div', { className: 'stat-row' },
+                                el('span', { className: 'stat-label' }, temp.name),
+                                el('span', { className: 'stat-value', style: { color: '#FFB450' } }, `${Number(temp.value).toFixed(1)}°C`)
+                            ));
                         });
                     }
                 }
@@ -693,24 +731,21 @@
                 }
 
                 if (gpuTempValue) {
-                    html += '<hr style="border: 0; border-top: 1px solid #394666; margin: 15px 0;">';
-                    html += '<div class="card-title" style="margin-bottom: 10px;">GPU Temperature</div>';
-                    html += `
-                        <div class="stat-row">
-                            <span class="stat-label">GPU Core</span>
-                            <span class="stat-value" style="color: #FFB450;">${gpuTempValue}</span>
-                        </div>
-                    `;
+                    tempContent.appendChild(el('hr', { style: { border: '0', borderTop: '1px solid #394666', margin: '15px 0' } }));
+                    tempContent.appendChild(el('div', { className: 'card-title', style: { marginBottom: '10px' } }, 'GPU Temperature'));
+                    tempContent.appendChild(el('div', { className: 'stat-row' },
+                        el('span', { className: 'stat-label' }, 'GPU Core'),
+                        el('span', { className: 'stat-value', style: { color: '#FFB450' } }, gpuTempValue)
+                    ));
                 }
 
                 // If no temps found, show message
-                if (html === '') {
-                    html = '<div class="loading">No temperature data available. Ensure LibreHardwareMonitor or OpenHardwareMonitor is running with Remote Web Server enabled.</div>';
+                if (tempContent.children.length === 0) {
+                    tempContent.appendChild(el('div', { className: 'loading' }, 'No temperature data available. Ensure LibreHardwareMonitor is running with Remote Web Server enabled.'));
                 }
-
-                document.getElementById('tempContent').innerHTML = html;
             } catch (error) {
-                document.getElementById('tempContent').innerHTML = `<div class="error">Error fetching temperature data</div>`;
+                tempContent.innerHTML = '';
+                tempContent.appendChild(el('div', { className: 'error' }, 'Error fetching temperature data'));
             }
         }
 
@@ -720,50 +755,59 @@
                 const response = await fetch('/api/drives');
                 const data = await response.json();
 
-                let html = '';
-                let networkDrivesHtml = '';
+                const localContent = document.getElementById('localDrivesContent');
+                const networkContent = document.getElementById('networkDrivesContent');
+                localContent.innerHTML = '';
+                networkContent.innerHTML = '';
 
                 if (data.partitions && data.partitions.length > 0) {
+                    const localDrives = [];
+                    const remoteDrives = [];
+
                     data.partitions.forEach(partition => {
                         // Check if this is a remote/network drive
                         const isRemote = partition.opts.includes('remote');
 
-                        const row = `
-                            <div class="stat-row" style="display: flex; align-items: center; gap: 10px;">
-                                <span class="stat-label" style="min-width: 60px;">${partition.device}</span>
-                                <div class="progress-bar" style="flex: 1; margin-top: 0;">
-                                    <div class="progress-fill" style="width: ${partition.percent}%"></div>
-                                </div>
-                            </div>
-                            <div class="stat-row" style="margin-left: 70px; font-size: 0.9rem;">
-                                <span>${partition.percent}% Used</span>
-                                <span style="margin-left: auto; color: #FFB450;">${partition.free_gb} GB free</span>
-                            </div>
-                        `;
+                        const row = el('div', {},
+                            el('span', { className: 'stat-label', style: { minWidth: '60px' } }, partition.device),
+                            el('div', { className: 'progress-bar', style: { flex: '1', marginTop: '0' } },
+                                el('div', { className: 'progress-fill', style: { width: `${partition.percent}%` } })
+                            )
+                        );
+                        const usageRow = el('div', { className: 'stat-row', style: { marginLeft: '70px', fontSize: '0.9rem' } },
+                            el('span', {}, `${partition.percent}% Used`),
+                            el('span', { style: { marginLeft: 'auto', color: '#FFB450' } }, `${partition.free_gb} GB free`)
+                        );
 
-                        if (isRemote) {
-                            networkDrivesHtml += row;
-                        } else {
-                            html += row;
-                        }
+                        if (isRemote) remoteDrives.push(row, usageRow);
+                        else localDrives.push(row, usageRow);
                     });
+
+                    if (localDrives.length > 0) {
+                        localDrives.forEach(d => localContent.appendChild(d));
+                    } else {
+                        localContent.appendChild(el('div', { className: 'loading' }, 'No local drives found'));
+                    }
+
+                    if (remoteDrives.length > 0) {
+                        remoteDrives.forEach(d => networkContent.appendChild(d));
+                    } else {
+                        networkContent.appendChild(el('div', { className: 'loading' }, 'No network drives found'));
+                    }
                 } else {
-                    html = '<div class="loading">No local drives found</div>';
-                    networkDrivesHtml = '<div class="loading">No remote drives found</div>';
+                    localContent.appendChild(el('div', { className: 'loading' }, 'No local drives found'));
+                    networkContent.appendChild(el('div', { className: 'loading' }, 'No remote drives found'));
                 }
-
-                // Show local drives
-                document.getElementById('localDrivesContent').innerHTML = html || '<div class="loading">No local drives found</div>';
-
-                // Show network drives (or placeholder if none)
-                const networkContent = networkDrivesHtml || '<div class="loading">No network drives found</div>';
-                document.getElementById('networkDrivesContent').innerHTML = networkContent;
 
                 // Don't hide the card - always show it, even if empty
                 document.getElementById('networkDriveCard').style.display = 'block';
             } catch (error) {
-                document.getElementById('localDrivesContent').innerHTML = `<div class="error">Error fetching drive stats</div>`;
-                document.getElementById('networkDrivesContent').innerHTML = `<div class="error">Error fetching network drive stats</div>`;
+                const localContent = document.getElementById('localDrivesContent');
+                const networkContent = document.getElementById('networkDrivesContent');
+                localContent.innerHTML = '';
+                networkContent.innerHTML = '';
+                localContent.appendChild(el('div', { className: 'error' }, 'Error fetching drive stats'));
+                networkContent.appendChild(el('div', { className: 'error' }, 'Error fetching network drive stats'));
             }
         }
 
@@ -892,14 +936,6 @@
             
             try {
                 localStorage.setItem('ctop-card-order', JSON.stringify(order));
-                
-                // Also save span settings for WealthSimple
-                const wealthsimpleCard = document.getElementById('wealthsimpleCard');
-                if (wealthsimpleCard) {
-                    const isSpanned = wealthsimpleCard.style.gridColumn === 'span 2' && 
-                                     wealthsimpleCard.style.gridRow === 'span 2';
-                    localStorage.setItem('ctop-wealthsimple-span', JSON.stringify(isSpanned));
-                }
             } catch (e) {
                 console.log('Could not save card order to localStorage');
             }
@@ -919,20 +955,6 @@
                             grid.appendChild(card);
                         }
                     });
-                }
-                
-                // Restore WealthSimple span settings
-                const savedSpan = localStorage.getItem('ctop-wealthsimple-span');
-                const wealthsimpleCard = document.getElementById('wealthsimpleCard');
-                if (wealthsimpleCard && savedSpan) {
-                    const isSpanned = JSON.parse(savedSpan);
-                    if (isSpanned) {
-                        wealthsimpleCard.style.gridColumn = 'span 2';
-                        wealthsimpleCard.style.gridRow = 'span 2';
-                    } else {
-                        wealthsimpleCard.style.gridColumn = '';
-                        wealthsimpleCard.style.gridRow = '';
-                    }
                 }
             } catch (e) {
                 console.log('Could not load card order from localStorage');
