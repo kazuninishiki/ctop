@@ -25,12 +25,12 @@ This application monitors and exposes system information including:
 │  └─────────────────────────────────────┘  │
 ├───────────────────────────────────────────┤
 │            API Endpoints                  │
-│  - /api/pc                               │
-│  - /api/gpu                              │
-│  - /api/temperatures                     │
-│  - /api/drives                           │
-│  - /api/network-drives                   │
-│  - /api/all (batch)                      │
+│  - /api/pc                                │
+│  - /api/gpu                               │
+│  - /api/temperatures                      │
+│  - /api/drives                            │
+│  - /api/network-drives                    │
+│  - /api/all (batch)                       │
 └───────────────────────────────────────────┘
 ```
 
