@@ -17,4 +17,8 @@ test_*.py
 *.swp
 *.swo
 
+# Environment / secrets
+*.env
+.env.*
+
 # Logs
